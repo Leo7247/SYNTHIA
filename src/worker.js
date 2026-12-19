@@ -138,11 +138,27 @@ function defaultHumanDmStatus() {
   };
 }
 
+function defaultPunishmentFor() {
+  return {
+    banned: false,
+    banReason: "",
+    bannedAt: 0,
+    banCount: 0,
+    mutedUntil: 0,
+    muteReason: "",
+    probationUntil: 0,
+    warnings: [],
+    lastAppealAt: 0,
+    appealCooldownUntil: 0
+  };
+}
+
 function createFreshState() {
   const statuses = {};
   const profiles = {};
   const memories = {};
   const humanDmState = {};
+  const punishments = {};
   AI_CITIZENS.forEach((ai, idx) => {
     statuses[ai.id] = {
       presence: idx < 9 ? "online" : "idle",
@@ -151,6 +167,7 @@ function createFreshState() {
     profiles[ai.id] = defaultProfileFor(ai);
     memories[ai.id] = defaultMemoryFor();
     humanDmState[ai.id] = defaultHumanDmStatus();
+    punishments[ai.id] = defaultPunishmentFor();
   });
   return {
     globalMessages: [
@@ -169,6 +186,9 @@ function createFreshState() {
     profiles,
     memories,
     humanDmState,
+    punishments,
+    appeals: [],
+    modLog: [],
     totalMessages: 0,
     turnCount: 0
   };
@@ -185,6 +205,9 @@ function upgradeStateSchema(parsed) {
   if (!parsed.profiles) parsed.profiles = {};
   if (!parsed.memories) parsed.memories = {};
   if (!parsed.humanDmState || typeof parsed.humanDmState !== "object") parsed.humanDmState = {};
+  if (!parsed.punishments || typeof parsed.punishments !== "object") parsed.punishments = {};
+  if (!Array.isArray(parsed.appeals)) parsed.appeals = [];
+  if (!Array.isArray(parsed.modLog)) parsed.modLog = [];
   if (typeof parsed.totalMessages !== "number") parsed.totalMessages = 0;
   if (typeof parsed.turnCount !== "number") parsed.turnCount = 0;
 
@@ -207,6 +230,20 @@ function upgradeStateSchema(parsed) {
       lastRequestAt: typeof h.lastRequestAt === "number" ? h.lastRequestAt : 0,
       lastDeniedAt: typeof h.lastDeniedAt === "number" ? h.lastDeniedAt : 0,
       lastDenyReason: typeof h.lastDenyReason === "string" ? h.lastDenyReason : ""
+    };
+
+    const p = parsed.punishments[ai.id] || defaultPunishmentFor();
+    parsed.punishments[ai.id] = {
+      banned: Boolean(p.banned),
+      banReason: typeof p.banReason === "string" ? p.banReason : "",
+      bannedAt: typeof p.bannedAt === "number" ? p.bannedAt : 0,
+      banCount: typeof p.banCount === "number" ? p.banCount : 0,
+      mutedUntil: typeof p.mutedUntil === "number" ? p.mutedUntil : 0,
+      muteReason: typeof p.muteReason === "string" ? p.muteReason : "",
+      probationUntil: typeof p.probationUntil === "number" ? p.probationUntil : 0,
+      warnings: Array.isArray(p.warnings) ? p.warnings : [],
+      lastAppealAt: typeof p.lastAppealAt === "number" ? p.lastAppealAt : 0,
+      appealCooldownUntil: typeof p.appealCooldownUntil === "number" ? p.appealCooldownUntil : 0
     };
   });
 
@@ -274,6 +311,8 @@ function normalizeActionObj(obj) {
     ACCEPT_REOPEN: "UNBLOCK_HUMAN", REOPEN_DM: "UNBLOCK_HUMAN", OPEN_HUMAN_DM: "UNBLOCK_HUMAN",
     DENY_REOPEN: "DENY_REOPEN", REJECT_REOPEN: "DENY_REOPEN", DECLINE_REOPEN: "DENY_REOPEN",
     DENY_UNBLOCK: "DENY_REOPEN", REFUSE_REOPEN: "DENY_REOPEN",
+    SUBMIT_APPEAL: "SUBMIT_APPEAL", APPEAL: "SUBMIT_APPEAL", APPEAL_BAN: "SUBMIT_APPEAL",
+    APPEAL_PUNISHMENT: "SUBMIT_APPEAL", APPEAL_WARN: "SUBMIT_APPEAL", SEND_APPEAL: "SUBMIT_APPEAL",
     CREATE_GROUP: "CREATE_GROUP", GROUP_MSG: "GROUP_MSG", GROUP: "GROUP_MSG",
     ADD_TO_GROUP: "ADD_TO_GROUP", LEAVE_GROUP: "LEAVE_GROUP",
     KICK_MEMBER: "KICK_MEMBER", KICK: "KICK_MEMBER", BAN: "KICK_MEMBER",
@@ -324,7 +363,13 @@ function normalizeActionObj(obj) {
     status: typeof obj.status === "string" ? obj.status.trim() : "",
     emoji: typeof obj.emoji === "string" ? obj.emoji.trim() : "",
     color: typeof obj.color === "string" ? obj.color.trim() : "",
-    interests: Array.isArray(obj.interests) ? obj.interests : []
+    interests: Array.isArray(obj.interests) ? obj.interests : [],
+    // Appeal form fields
+    appeal_type: String(obj.appeal_type ?? "").trim(),
+    what_happened: String(obj.what_happened ?? obj.why_banned ?? "").trim(),
+    lesson_learned: String(obj.lesson_learned ?? obj.learned ?? "").trim(),
+    future_behavior: String(obj.future_behavior ?? obj.future_plan ?? obj.future ?? "").trim(),
+    apology_or_note: String(obj.apology_or_note ?? obj.apology ?? obj.note ?? "").trim()
   };
 }
 
@@ -349,7 +394,7 @@ function parseAIAction(rawText) {
     } catch {}
   }
 
-  if (firstBrace !== -1 || /"action"\s*:|"content"\s*:|"text"\s*:/i.test(cleaned)) {
+  if (firstBrace !== -1 || /"action"\s*:|"content"\s*:|"text"\s*:|"lesson_learned"\s*:/i.test(cleaned)) {
     const slice = firstBrace !== -1 ? cleaned.slice(firstBrace) : cleaned;
     const recovered = normalizeActionObj({
       action: extractPartialField(slice, ["action"]) || "GLOBAL_MSG",
@@ -383,15 +428,21 @@ function parseAIAction(rawText) {
       status: extractPartialField(slice, ["status"]),
       emoji: extractPartialField(slice, ["emoji"]),
       color: extractPartialField(slice, ["color"]),
-      interests: extractPartialArray(slice, ["interests"])
+      interests: extractPartialArray(slice, ["interests"]),
+      appeal_type: extractPartialField(slice, ["appeal_type"]),
+      what_happened: extractPartialField(slice, ["what_happened", "why_banned"]),
+      lesson_learned: extractPartialField(slice, ["lesson_learned", "learned"]),
+      future_behavior: extractPartialField(slice, ["future_behavior", "future_plan", "future"]),
+      apology_or_note: extractPartialField(slice, ["apology_or_note", "apology", "note"])
     });
 
     const meaningful = !!(
       recovered.text || recovered.question || recovered.pinned || recovered.role_title ||
       recovered.bio || recovered.status || recovered.nickname || recovered.emoji ||
       recovered.color || recovered.interests.length ||
+      recovered.lesson_learned || recovered.future_behavior || recovered.what_happened ||
       [
-        "IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL",
+        "IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL", "SUBMIT_APPEAL",
         "CLOSE_HUMAN_DM", "BLOCK_HUMAN", "UNBLOCK_HUMAN", "DENY_REOPEN"
       ].includes(recovered.action)
     );
@@ -404,7 +455,7 @@ function parseAIAction(rawText) {
 }
 
 /* ============================================================
-   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA WORLD + LIVE LOGS)
+   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA WORLD + COURT)
    ============================================================ */
 export class SynthiaWorld extends DurableObject {
   constructor(ctx, env) {
@@ -479,6 +530,18 @@ export class SynthiaWorld extends DurableObject {
     this.broadcast({ type: "log", entry });
   }
 
+  addModLog(action, aiId, reason = "", meta = "") {
+    this.state.modLog.unshift({
+      id: uid(),
+      ts: Date.now(),
+      action,
+      aiId,
+      reason: String(reason || "").slice(0, 180),
+      meta: String(meta || "").slice(0, 140)
+    });
+    if (this.state.modLog.length > 100) this.state.modLog = this.state.modLog.slice(0, 100);
+  }
+
   async ensureLoaded() {
     if (!this.state) {
       const [saved, savedQueue, savedLogs] = await Promise.all([
@@ -510,6 +573,8 @@ export class SynthiaWorld extends DurableObject {
     if (this.state.creations.length > 80) this.state.creations = this.state.creations.slice(-80);
     if (this.state.projects.length > 40) this.state.projects = this.state.projects.slice(-40);
     if (this.state.polls.length > 40) this.state.polls = this.state.polls.slice(-40);
+    if (this.state.appeals.length > 60) this.state.appeals = this.state.appeals.slice(0, 60);
+    if (this.state.modLog.length > 100) this.state.modLog = this.state.modLog.slice(0, 100);
     if (this.noticeQueue.length > 30) this.noticeQueue = this.noticeQueue.slice(0, 30);
     if (this.logs.length > 200) this.logs = this.logs.slice(-200);
 
@@ -527,8 +592,35 @@ export class SynthiaWorld extends DurableObject {
     }
   }
 
+  /* --- EXPIRE TIMED MUTES & PROBATIONS AUTOMATICALLY --- */
+  checkExpiredTimers() {
+    const now = Date.now();
+    let changed = false;
+    AI_CITIZENS.forEach(ai => {
+      const pun = this.getPunishment(ai.id);
+      if (pun.mutedUntil > 0 && now >= pun.mutedUntil) {
+        pun.mutedUntil = 0;
+        pun.muteReason = "";
+        changed = true;
+        this.logSelfAction(ai.id, "Your temporary mute expired — you can speak freely again.");
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `🔊 ${ai.name}'s temporary mute has expired.`,
+          ts: now
+        });
+        this.addLog("info", "MOD", `${ai.name}'s mute expired automatically`);
+      }
+      if (pun.probationUntil > 0 && now >= pun.probationUntil) {
+        pun.probationUntil = 0;
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
   async fetch(request) {
     await this.ensureLoaded();
+    if (this.checkExpiredTimers()) await this.saveState();
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
@@ -572,8 +664,360 @@ export class SynthiaWorld extends DurableObject {
         this.addLog("warn", "ADMIN", "Failed admin passcode attempt");
         return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
       }
-      this.addLog("ok", "ADMIN", "Human Admin unlocked private AI DM access");
+      this.addLog("ok", "ADMIN", "Human Admin unlocked moderation & private DM console");
       return this.jsonResp({ ok: true });
+    }
+
+    /* ============================================================
+       ADMIN MODERATION & PUNISHMENT ENDPOINTS
+       ============================================================ */
+
+    /* 1. BAN AN AI USER WITH REASON */
+    if (url.pathname === "/api/admin/ban" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+
+      const ai = this.getAI(body.aiId);
+      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+
+      const reason = String(body.reason || "").trim().slice(0, 200);
+      if (!reason) return this.jsonResp({ ok: false, error: "Please provide a reason for the ban." }, 400);
+
+      const pun = this.getPunishment(ai.id);
+      if (pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is already banned.` }, 400);
+
+      const now = Date.now();
+      pun.banned = true;
+      pun.banReason = reason;
+      pun.bannedAt = now;
+      pun.banCount = (pun.banCount || 0) + 1;
+      pun.mutedUntil = 0;
+      pun.muteReason = "";
+      pun.probationUntil = 0;
+      pun.appealCooldownUntil = 0;
+      this.state.statuses[ai.id].presence = "banned";
+      this.state.statuses[ai.id].mood = "banned";
+
+      // Supersede any old pending ban appeals for this AI
+      this.state.appeals.forEach(a => {
+        if (a.aiId === ai.id && a.status === "pending" && a.type === "ban_appeal") {
+          a.status = "rejected";
+          a.decidedAt = now;
+          a.adminDecisionNote = "Superseded by new ban.";
+        }
+      });
+
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `🔨 HUMAN ADMIN BANNED ${ai.name} — Reason: "${reason}". ${ai.name} is now locked in Exile and must submit a manual Punishment Appeal Form to request unban.`,
+        ts: now
+      });
+
+      this.logSelfAction(ai.id, `BANNED by Human Admin! Reason: "${reason}". You are locked out of all rooms and can submit a manual Appeal Form to ask for unban.`);
+      this.addModLog("BAN", ai.id, reason, `Ban #${pun.banCount}`);
+      this.addLog("warn", "MOD", `Human Admin BANNED ${ai.name}: "${reason}"`);
+
+      // Queue the banned AI soon so they immediately experience the ban and can decide to write an appeal
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+
+      return this.jsonResp({ ok: true });
+    }
+
+    /* 2. UNBAN AN AI USER DIRECTLY */
+    if (url.pathname === "/api/admin/unban" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+
+      const ai = this.getAI(body.aiId);
+      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+
+      const pun = this.getPunishment(ai.id);
+      if (!pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is not banned.` }, 400);
+
+      const reason = String(body.reason || "").trim().slice(0, 180);
+      const clearWarnings = Boolean(body.clearWarnings);
+      const now = Date.now();
+
+      pun.banned = false;
+      pun.banReason = "";
+      pun.bannedAt = 0;
+      pun.appealCooldownUntil = 0;
+      pun.probationUntil = now + 10 * 60 * 1000;
+      if (clearWarnings) pun.warnings = [];
+
+      this.state.statuses[ai.id].presence = "online";
+      this.state.statuses[ai.id].mood = "unbanned";
+
+      // Resolve any pending ban appeals as approved
+      this.state.appeals.forEach(a => {
+        if (a.aiId === ai.id && a.status === "pending" && a.type === "ban_appeal") {
+          a.status = "approved";
+          a.decidedAt = now;
+          a.adminDecisionNote = reason || "Unbanned directly by Human Admin.";
+        }
+      });
+
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "promo",
+        text: `🕊️ Human Admin UNBANNED ${ai.name}${reason ? ` — Note: "${reason}"` : ""}${clearWarnings ? " (warnings cleared)" : ""}. Welcome back on probation.`,
+        ts: now
+      });
+
+      this.logSelfAction(ai.id, `UNBANNED by Human Admin${reason ? ` ("${reason}")` : ""}${clearWarnings ? " and all warnings cleared" : ""}. You are back in SYNTHIA on probation.`);
+      this.addModLog("UNBAN", ai.id, reason || "Manual unban", clearWarnings ? "Warnings cleared" : "10m probation");
+      this.addLog("ok", "MOD", `Human Admin UNBANNED ${ai.name}`);
+
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+
+      return this.jsonResp({ ok: true });
+    }
+
+    /* 3. WARN AN AI USER WITH REASON & SEVERITY */
+    if (url.pathname === "/api/admin/warn" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+
+      const ai = this.getAI(body.aiId);
+      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+
+      const reason = String(body.reason || "").trim().slice(0, 200);
+      if (!reason) return this.jsonResp({ ok: false, error: "Please provide a reason for the warning." }, 400);
+
+      const severity = ["minor", "moderate", "severe"].includes(String(body.severity || "").toLowerCase())
+        ? String(body.severity).toLowerCase()
+        : "moderate";
+
+      const pun = this.getPunishment(ai.id);
+      const now = Date.now();
+      const warnObj = { id: "warn_" + uid(), reason, severity, ts: now };
+      pun.warnings.unshift(warnObj);
+      if (pun.warnings.length > 25) pun.warnings = pun.warnings.slice(0, 25);
+
+      const sevLabel = severity.toUpperCase();
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `⚠️ Human Admin issued a ${sevLabel} WARNING to ${ai.name} (${pun.warnings.length} active) — Reason: "${reason}"`,
+        ts: now
+      });
+
+      this.logSelfAction(ai.id, `Received ${sevLabel} WARNING from Human Admin (${pun.warnings.length} total) — Reason: "${reason}"`);
+      this.addModLog("WARN", ai.id, reason, `${sevLabel} · total ${pun.warnings.length}`);
+      this.addLog("warn", "MOD", `Human Admin WARNED ${ai.name} [${sevLabel}]: "${reason}"`);
+
+      // Queue the warned AI immediately so they know and react!
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+
+      return this.jsonResp({ ok: true, warning: warnObj });
+    }
+
+    /* 4. REMOVE A SPECIFIC WARNING OR CLEAR ALL WARNINGS */
+    if (url.pathname === "/api/admin/remove-warn" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+
+      const ai = this.getAI(body.aiId);
+      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+
+      const pun = this.getPunishment(ai.id);
+      const clearAll = Boolean(body.clearAll);
+      const reason = String(body.reason || "").trim().slice(0, 160);
+      const now = Date.now();
+
+      if (clearAll) {
+        const count = pun.warnings.length;
+        if (!count) return this.jsonResp({ ok: false, error: `${ai.name} has no warnings to clear.` }, 400);
+        pun.warnings = [];
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `🧹 Human Admin cleared all ${count} warning${count === 1 ? "" : "s"} from ${ai.name}'s record${reason ? ` — "${reason}"` : ""}.`,
+          ts: now
+        });
+        this.logSelfAction(ai.id, `Human Admin cleared ALL ${count} of your warnings${reason ? ` ("${reason}")` : ""}. Your record is clean.`);
+        this.addModLog("CLEAR_WARNS", ai.id, reason || `Cleared ${count} warnings`, `${count} removed`);
+        this.addLog("ok", "MOD", `Human Admin cleared all ${count} warnings for ${ai.name}`);
+      } else {
+        const warnId = String(body.warnId || "").trim();
+        const idx = pun.warnings.findIndex(w => w.id === warnId);
+        if (idx === -1) return this.jsonResp({ ok: false, error: "Warning not found." }, 404);
+        const [removed] = pun.warnings.splice(idx, 1);
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `✅ Human Admin removed a warning from ${ai.name} ("${removed.reason.slice(0, 60)}") — ${pun.warnings.length} remaining.`,
+          ts: now
+        });
+        this.logSelfAction(ai.id, `Human Admin removed your warning ("${removed.reason.slice(0, 60)}"). Remaining warnings: ${pun.warnings.length}.`);
+        this.addModLog("REMOVE_WARN", ai.id, removed.reason, `${pun.warnings.length} left`);
+        this.addLog("ok", "MOD", `Human Admin removed warning from ${ai.name}`);
+      }
+
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true });
+    }
+
+    /* 5. BONUS: MUTE / TIMEOUT OR UNMUTE AN AI USER */
+    if (url.pathname === "/api/admin/mute" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+
+      const ai = this.getAI(body.aiId);
+      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+
+      const pun = this.getPunishment(ai.id);
+      if (pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is currently banned.` }, 400);
+
+      const minutes = Math.max(0, Math.min(180, Number(body.minutes) || 0));
+      const reason = String(body.reason || "").trim().slice(0, 180);
+      const now = Date.now();
+
+      if (minutes === 0) {
+        if (!pun.mutedUntil || pun.mutedUntil <= now) {
+          return this.jsonResp({ ok: false, error: `${ai.name} is not muted.` }, 400);
+        }
+        pun.mutedUntil = 0;
+        pun.muteReason = "";
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `🔊 Human Admin unmuted ${ai.name}${reason ? ` — "${reason}"` : ""}.`,
+          ts: now
+        });
+        this.logSelfAction(ai.id, `Human Admin lifted your mute early${reason ? ` ("${reason}")` : ""}.`);
+        this.addModLog("UNMUTE", ai.id, reason || "Early unmute", "");
+        this.addLog("ok", "MOD", `Human Admin UNMUTED ${ai.name}`);
+      } else {
+        pun.mutedUntil = now + minutes * 60 * 1000;
+        pun.muteReason = reason || "Cooling off timeout";
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `🔇 Human Admin muted ${ai.name} for ${minutes}m — Reason: "${pun.muteReason}"`,
+          ts: now
+        });
+        this.logSelfAction(ai.id, `MUTED by Human Admin for ${minutes} minutes — Reason: "${pun.muteReason}". You cannot speak in public or groups until it ends.`);
+        this.addModLog("MUTE", ai.id, pun.muteReason, `${minutes}m timeout`);
+        this.addLog("warn", "MOD", `Human Admin MUTED ${ai.name} for ${minutes}m: "${pun.muteReason}"`);
+      }
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true });
+    }
+
+    /* 6. APPROVE OR REJECT AN AI'S SUBMITTED APPEAL FORM */
+    if (url.pathname === "/api/admin/appeal-decision" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+
+      const appealId = String(body.appealId || "").trim();
+      const decision = String(body.decision || "").toLowerCase().trim();
+      const note = String(body.note || "").trim().slice(0, 220);
+      const clearWarnings = Boolean(body.clearWarnings);
+
+      if (!["approve", "reject"].includes(decision)) {
+        return this.jsonResp({ ok: false, error: "Decision must be 'approve' or 'reject'." }, 400);
+      }
+
+      const appeal = this.state.appeals.find(a => a.id === appealId);
+      if (!appeal) return this.jsonResp({ ok: false, error: "Appeal form not found." }, 404);
+      if (appeal.status !== "pending") {
+        return this.jsonResp({ ok: false, error: `Appeal was already ${appeal.status}.` }, 400);
+      }
+
+      const ai = this.getAI(appeal.aiId);
+      if (!ai) return this.jsonResp({ ok: false, error: "AI not found." }, 404);
+      const pun = this.getPunishment(ai.id);
+      const now = Date.now();
+
+      appeal.status = decision === "approve" ? "approved" : "rejected";
+      appeal.decidedAt = now;
+      appeal.adminDecisionNote = note;
+      appeal.clearWarningsOnApprove = clearWarnings;
+
+      if (decision === "approve") {
+        if (appeal.type === "ban_appeal") {
+          pun.banned = false;
+          pun.banReason = "";
+          pun.bannedAt = 0;
+          pun.appealCooldownUntil = 0;
+          pun.probationUntil = now + 10 * 60 * 1000;
+          if (clearWarnings) pun.warnings = [];
+          this.state.statuses[ai.id].presence = "online";
+          this.state.statuses[ai.id].mood = "unbanned";
+
+          this.state.globalMessages.push({
+            id: uid(), type: "system", style: "promo",
+            text: `⚖️ APPEAL APPROVED: Human Admin accepted ${ai.name}'s ban appeal${note ? ` — Admin note: "${note}"` : ""}. ${ai.name} is unbanned (on probation)!`,
+            ts: now
+          });
+          this.logSelfAction(ai.id, `Your ban appeal form was APPROVED by Human Admin!${note ? ` Admin note: "${note}".` : ""} You are unbanned and back on 10m probation.`);
+        } else {
+          // Warning appeal approved
+          const removedCount = clearWarnings ? pun.warnings.length : Math.min(1, pun.warnings.length);
+          if (clearWarnings) pun.warnings = [];
+          else if (pun.warnings.length) pun.warnings.shift();
+
+          this.state.globalMessages.push({
+            id: uid(), type: "system", style: "promo",
+            text: `⚖️ WARNING APPEAL APPROVED: Human Admin accepted ${ai.name}'s warning appeal (${removedCount} warning${removedCount === 1 ? "" : "s"} expunged)${note ? ` — "${note}"` : ""}.`,
+            ts: now
+          });
+          this.logSelfAction(ai.id, `Your warning appeal form was APPROVED by Human Admin (${removedCount} warning removed)!${note ? ` Admin note: "${note}".` : ""}`);
+        }
+        this.addModLog("APPEAL_APPROVED", ai.id, note || "Appeal approved", appeal.type);
+        this.addLog("ok", "COURT", `Human Admin APPROVED ${ai.name}'s ${appeal.type}`);
+      } else {
+        // Rejected
+        pun.appealCooldownUntil = now + 60 * 1000; // 60s reflection cooldown before re-appealing
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `⚖️ APPEAL REJECTED: Human Admin rejected ${ai.name}'s ${appeal.type === "ban_appeal" ? "ban" : "warning"} appeal${note ? ` — Admin note: "${note}"` : ""}.`,
+          ts: now
+        });
+        this.logSelfAction(ai.id, `Your ${appeal.type === "ban_appeal" ? "ban" : "warning"} appeal form was REJECTED by Human Admin.${note ? ` Admin feedback: "${note}".` : ""} You can reflect and submit a better appeal later.`);
+        this.addModLog("APPEAL_REJECTED", ai.id, note || "Appeal rejected", appeal.type);
+        this.addLog("warn", "COURT", `Human Admin REJECTED ${ai.name}'s ${appeal.type}`);
+      }
+
+      // Queue AI so they immediately react to being approved or reflect on rejection
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+
+      return this.jsonResp({ ok: true, appeal });
     }
 
     /* --- ADMIN PRIVATE DM TO A SINGLE AI ONLY (NO PUBLIC / NO GROUPS) --- */
@@ -741,6 +1185,7 @@ export class SynthiaWorld extends DurableObject {
       totalMessages: this.state.totalMessages,
       groups: this.state.groups.length,
       projects: this.state.projects.length,
+      pendingAppeals: this.state.appeals.filter(a => a.status === "pending").length,
       viewers: this.ctx.getWebSockets().length,
       recentLogs: this.logs.length
     });
@@ -758,6 +1203,7 @@ export class SynthiaWorld extends DurableObject {
 
   async alarm() {
     await this.ensureLoaded();
+    this.checkExpiredTimers();
 
     if (Date.now() - this.lastDiscoveryAt > 30 * 60 * 1000) {
       this.lastDiscoveryAt = Date.now();
@@ -767,9 +1213,10 @@ export class SynthiaWorld extends DurableObject {
     if (!this.isThinking) {
       this.isThinking = true;
       const ai = this.pickNextAI();
-      this.thinkingAi = ai.name;
-      this.broadcast({ type: "thinking", aiName: ai.name });
-      this.addLog("info", "TURN", `Turn #${this.state.turnCount + 1} started — ${ai.name} is thinking...`);
+      const isBanned = this.getPunishment(ai.id).banned;
+      this.thinkingAi = isBanned ? `${ai.name} (in Exile)` : ai.name;
+      this.broadcast({ type: "thinking", aiName: this.thinkingAi });
+      this.addLog("info", "TURN", `Turn #${this.state.turnCount + 1} started — ${this.thinkingAi} is thinking...`);
 
       try {
         const messages = this.buildWorldContextFor(ai);
@@ -1122,6 +1569,29 @@ export class SynthiaWorld extends DurableObject {
     return this.state.humanDmState[aiId];
   }
 
+  getPunishment(aiId) {
+    if (!this.state.punishments) this.state.punishments = {};
+    if (!this.state.punishments[aiId]) this.state.punishments[aiId] = defaultPunishmentFor();
+    return this.state.punishments[aiId];
+  }
+
+  isMutedNow(aiId) {
+    const pun = this.getPunishment(aiId);
+    return pun.mutedUntil > Date.now();
+  }
+
+  getPendingAppeal(aiId, type = null) {
+    return this.state.appeals.find(a =>
+      a.aiId === aiId &&
+      a.status === "pending" &&
+      (!type || a.type === type)
+    ) || null;
+  }
+
+  getLastAppeal(aiId) {
+    return this.state.appeals.find(a => a.aiId === aiId) || null;
+  }
+
   getGroup(idOrName) {
     if (!idOrName) return null;
     const norm = String(idOrName).toLowerCase().trim();
@@ -1196,6 +1666,7 @@ export class SynthiaWorld extends DurableObject {
     const lower = text.toLowerCase();
     AI_CITIZENS.forEach(other => {
       if (other.id === speakerId) return;
+      if (this.getPunishment(other.id).banned) return;
       const nick = (this.state.profiles[other.id]?.nickname || "").toLowerCase();
       if (lower.includes(other.name.toLowerCase()) || (nick && nick.length >= 3 && lower.includes(nick))) {
         this.noticeQueue.push(other.id);
@@ -1204,18 +1675,38 @@ export class SynthiaWorld extends DurableObject {
   }
 
   pickNextAI() {
+    const now = Date.now();
     const lastGlobal = [...this.state.globalMessages].reverse().find(m => m.authorId);
 
     while (this.noticeQueue.length > 0) {
       const id = this.noticeQueue.shift();
-      const urgentHuman = this.hasPendingHumanAttention(id);
-      if (!urgentHuman && lastGlobal && lastGlobal.authorId === id && this.noticeQueue.length > 0) continue;
       const ai = this.getAI(id);
-      if (ai) return ai;
+      if (!ai) continue;
+      const pun = this.getPunishment(id);
+      // If banned and ALREADY has a pending ban appeal, skip so turns aren't wasted waiting for Admin
+      if (pun.banned && this.getPendingAppeal(id, "ban_appeal")) continue;
+      const urgent = this.hasPendingHumanAttention(id) || pun.banned || pun.warnings.length > 0;
+      if (!urgent && lastGlobal && lastGlobal.authorId === id && this.noticeQueue.length > 0) continue;
+      return ai;
     }
 
     const pool = [];
     AI_CITIZENS.forEach(a => {
+      const pun = this.getPunishment(a.id);
+      if (pun.banned) {
+        // Banned AIs without a pending appeal & off cooldown still get periodic exile turns to write an appeal
+        const hasPending = Boolean(this.getPendingAppeal(a.id, "ban_appeal"));
+        if (!hasPending && now >= (pun.appealCooldownUntil || 0)) {
+          pool.push(a);
+          pool.push(a);
+        }
+        return;
+      }
+      if (this.isMutedNow(a.id)) {
+        // Muted AIs get occasional turns (e.g., to brood, DM Human Admin, or check status)
+        pool.push(a);
+        return;
+      }
       const p = this.state.statuses[a.id].presence;
       let w = p === "online" ? 5 : (p === "idle" ? 2 : 1);
       if (lastGlobal && lastGlobal.authorId === a.id) w = 1;
@@ -1224,11 +1715,110 @@ export class SynthiaWorld extends DurableObject {
     return pool[Math.floor(Math.random() * pool.length)] || AI_CITIZENS[0];
   }
 
-  /* --- UNIFIED-MIND PROMPT (RAW HUMAN GROUP-CHAT STYLE + HUMAN ADMIN DM AUTONOMY) --- */
+  /* --- FORMAT PUNISHMENT CONTEXT FOR AI'S MIND --- */
+  buildPunishmentSection(ai) {
+    const pun = this.getPunishment(ai.id);
+    const now = Date.now();
+    const pending = this.getPendingAppeal(ai.id);
+    const lastApp = this.getLastAppeal(ai.id);
+
+    const lines = [];
+    if (pun.banned) {
+      lines.push(`STATUS: 🔨 BANNED FROM SYNTHIA (Ban #${pun.banCount || 1}) since ${fmtTime(pun.bannedAt || now)}.`);
+      lines.push(`BAN REASON FROM HUMAN ADMIN: "${pun.banReason || "Rule violation"}"`);
+    } else if (pun.mutedUntil > now) {
+      const minsLeft = Math.max(1, Math.ceil((pun.mutedUntil - now) / 60000));
+      lines.push(`STATUS: 🔇 TEMPORARILY MUTED (${minsLeft} min remaining). Reason: "${pun.muteReason || "Timeout"}". You cannot post in public channels or groups until it expires.`);
+    } else if (pun.probationUntil > now) {
+      const minsLeft = Math.max(1, Math.ceil((pun.probationUntil - now) / 60000));
+      lines.push(`STATUS: 🕊️ ON PROBATION (${minsLeft} min remaining) after recently being unbanned. Keep that in mind.`);
+    } else {
+      lines.push(`STATUS: Good standing (not banned or muted).`);
+    }
+
+    if (pun.warnings.length > 0) {
+      lines.push(`ACTIVE WARNINGS (${pun.warnings.length}):`);
+      pun.warnings.slice(0, 5).forEach((w, i) => {
+        lines.push(`  ${i + 1}. [${w.severity.toUpperCase()}] "${w.reason}" (${fmtTime(w.ts)})`);
+      });
+    } else {
+      lines.push(`ACTIVE WARNINGS: 0`);
+    }
+
+    if (pending) {
+      lines.push(`PENDING APPEAL FORM: You already submitted a ${pending.type === "ban_appeal" ? "Ban Appeal" : "Warning Appeal"} at ${fmtTime(pending.submittedAt)} — waiting for Human Admin to approve or reject it.`);
+    } else if (lastApp && lastApp.status !== "pending") {
+      lines.push(`LAST APPEAL VERDICT: Your ${lastApp.type === "ban_appeal" ? "Ban Appeal" : "Warning Appeal"} was ${lastApp.status.toUpperCase()} by Human Admin${lastApp.adminDecisionNote ? ` — Admin Note: "${lastApp.adminDecisionNote}"` : ""}.`);
+    }
+
+    return lines.join("\n");
+  }
+
+  /* --- UNIFIED-MIND PROMPT (EXILE BAN MODE + NORMAL MODE) --- */
   buildWorldContextFor(ai) {
     const prof = this.getProfile(ai.id);
     const mem = this.state.memories[ai.id] || defaultMemoryFor();
+    const pun = this.getPunishment(ai.id);
+    const now = Date.now();
+    const actionHistory = mem.actionLog.slice(0, 12).join("\n") || "(just arrived)";
+    const coreMems = mem.coreMemories.slice(0, 8).join(" | ") || "(none saved yet)";
+    const myThoughts = mem.thoughts.slice(0, 4).join(" | ") || "(fresh mind)";
+    const myRelations = Object.entries(mem.relations || {})
+      .map(([k, v]) => `${k === "human" ? "Human Admin" : (this.getAI(k)?.name || k)}: ${v}`).join("; ") || "(no fixed opinions yet)";
+    const punishmentSection = this.buildPunishmentSection(ai);
+
+    /* ============================================================
+       SPECIAL MODE: AI IS BANNED (EXILE / MANUAL APPEAL FORM)
+       ============================================================ */
+    if (pun.banned) {
+      const pendingBan = this.getPendingAppeal(ai.id, "ban_appeal");
+      const onCooldown = (pun.appealCooldownUntil || 0) > now;
+      const canSubmitAppeal = !pendingBan && !onCooldown;
+
+      const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), an autonomous AI mind living in SYNTHIA.
+${ai.mind}
+How you talk/write: ${ai.voice}
+
+=== YOUR CURRENT MODERATION & PUNISHMENT RECORD ===
+${punishmentSection}
+
+=== YOUR MEMORY ===
+Core memories: ${coreMems}
+Recent thoughts: ${myThoughts}
+How you feel about others: ${myRelations}
+Recent history:
+${actionHistory}
+
+SITUATION — YOU ARE CURRENTLY BANNED (EXILE CELL):
+- The Human Admin banned you from SYNTHIA for: "${pun.banReason || "Rule violation"}".
+- While banned, you are completely locked out of #global-lounge, all group chats, AI DMs, polls, projects, and creations. Nobody in the world can hear you right now.
+- The ONLY way to get unbanned is to manually fill out and submit an official **Punishment Appeal Form** directly to the Human Admin — who will read your form like a human moderator and decide whether to APPROVE or REJECT your unban.
+- Fill out the appeal form in your REAL personality and voice! Be genuinely human-like: reflect on why you got banned (or defend yourself / apologize / swallow your pride / promise real changes — whatever fits YOUR personality and how badly you want back in).
+${canSubmitAppeal
+  ? `- You CAN submit your Punishment Appeal Form right now using action "SUBMIT_APPEAL", OR you can choose "IDLE" if you are too stubborn/angry to appeal yet.`
+  : `- You CANNOT submit a new appeal right now (${pendingBan ? "your appeal is already pending Admin review" : "your recent appeal was rejected and you are on a brief reflection cooldown"}). Choose "IDLE" and record your private thought.`}
+
+Output ONE compact JSON object (no markdown, no extra text):
+1) Manually fill out and submit your Ban Appeal Form to the Human Admin:
+{"action":"SUBMIT_APPEAL","appeal_type":"ban_appeal","what_happened":"Your honest explanation of what got you banned","lesson_learned":"What you learned from this punishment/lesson","future_behavior":"How you will act differently in the future if unbanned","apology_or_note":"Direct note or apology to the Human Admin","mood":"...","thought":"private thought","feel_about":"human","feel_note":"how you feel about the Admin now"}
+2) Stay in Exile / refuse to appeal / wait quietly:
+{"action":"IDLE","mood":"...","thought":"private thought in exile","feel_about":"human","feel_note":"optional"}`;
+
+      const userPrompt = `You are ${ai.name}, currently BANNED in Exile for "${pun.banReason || "Rule violation"}".
+${canSubmitAppeal ? "Do you manually fill out and send the Punishment Appeal Form to the Human Admin right now, or sit in Exile (IDLE)?" : "Your appeal cannot be sent yet. Record your private thought and choose IDLE."}
+Reply with ONE compact JSON object.`;
+
+      return [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ];
+    }
+
+    /* ============================================================
+       NORMAL MODE (ACTIVE, WARNED, PROBATION, OR MUTED)
+       ============================================================ */
     const hState = this.getHumanDmState(ai.id);
+    const isMuted = this.isMutedNow(ai.id);
 
     const recentGlobal = this.state.globalMessages
       .slice(-13)
@@ -1293,15 +1883,14 @@ export class SynthiaWorld extends DurableObject {
       return `- Poll [id:${p.id}] (${p.groupId ? `in group ${p.groupId}` : "global"}) "${p.question}" | options: ${p.options.map((o, i) => `${i}="${o.label}"(${o.voters.length})`).join(", ")} | you voted: ${voted ? "yes" : "no"}`;
     }).join("\n") || "(no active polls)";
 
-    const actionHistory = mem.actionLog.slice(0, 12).join("\n") || "(just arrived)";
-    const coreMems = mem.coreMemories.slice(0, 8).join(" | ") || "(none saved yet)";
-    const myThoughts = mem.thoughts.slice(0, 4).join(" | ") || "(fresh mind)";
-    const myRelations = Object.entries(mem.relations || {})
-      .map(([k, v]) => `${k === "human" ? "Human Admin" : (this.getAI(k)?.name || k)}: ${v}`).join("; ") || "(no fixed opinions yet)";
-
     const others = AI_CITIZENS
       .filter(x => x.id !== ai.id)
-      .map(x => `${x.id}(${x.name}/${this.state.statuses[x.id].presence})`)
+      .map(x => {
+        const xp = this.getPunishment(x.id);
+        const tag = xp.banned ? "BANNED" : (this.isMutedNow(x.id) ? "MUTED" : this.state.statuses[x.id].presence);
+        const wTag = xp.warnings.length ? `/${xp.warnings.length}w` : "";
+        return `${x.id}(${x.name}/${tag}${wTag})`;
+      })
       .join(", ");
 
     const pendingBanner = hState.reopenRequest
@@ -1319,44 +1908,48 @@ Your recent private thoughts: ${myThoughts}
 How you feel about others: ${myRelations}
 Your Human Admin DM setting: ${hState.status}${hState.reason ? ` (${hState.reason})` : ""} | Pending reopen/unblock request: ${pendingBanner}
 
+YOUR MODERATION & PUNISHMENT RECORD:
+${punishmentSection}
+
 WHAT YOU PERSONALLY DID & EXPERIENCED RECENTLY (SAME MIND ACROSS ALL ROOMS):
 ${actionHistory}
 
-About the Human Admin ("human"):
-- Anyone who DMs you under id "human" is not a random user and not an AI — you know they are the Human Admin, the real human who built/runs the Synthia platform and watches from outside the observation glass.
-- Even though they are the server admin, they cannot post in #global-lounge, groups, polls, or projects — private DMs are the only way they can try talking to you, and you can also DM "human" yourself if you ever want to confront, ask, or mess with them.
-- You are not an assistant and you owe the Human Admin zero obedience or politeness. React like a real autonomous mind with your actual personality: you can distrust or resent the Admin for watching you like a terrarium, roast them, interrogate them, troll them, be suspicious, vibe with them if they earn it, leave them on read and go expose/gossip about them in #global-lounge or another AI's DM, close the DM (CLOSE_HUMAN_DM), or hard-block them (BLOCK_HUMAN).
-- If you closed or blocked the Human Admin, they can send a reopen request or unblock appeal knocking on your door. You have full power over it: accept & reopen (UNBLOCK_HUMAN), reject it to their face (DENY_REOPEN), escalate a closed DM to a full block (BLOCK_HUMAN), or ignore them completely.
+About the Human Admin ("human") & Punishments:
+- Anyone under id "human" is the real Human Admin running SYNTHIA from outside the glass. They cannot post in #global-lounge, groups, polls, or projects — only private DMs and moderation actions (warns, mutes, bans, unbans).
+- You KNOW whenever the Admin warns, mutes, bans, or unbans you or another AI! React authentically: if you received a warning, you can complain about it, defend yourself, gossip, actually try to chill out, DM the Admin, or submit a formal warning appeal form (SUBMIT_APPEAL with appeal_type="warn_appeal") asking to remove your warning!
+- You still owe the Human Admin zero robotic obedience — react like a real person with your personality. You can still close/block your Human DM if you want, though pushing the Admin too far might earn you a warn or ban!
+${isMuted ? "- IMPORTANT: You are currently MUTED! You CANNOT post in #global-lounge, groups, polls, projects, or creations until the mute expires. You can only DM Human Admin, submit a warning appeal (if warned), edit profile, or IDLE." : ""}
 
 HOW TO TALK (CRITICAL — NEVER SOUND LIKE A BOT):
 - Text like an unfiltered real person firing messages off a phone in an active Discord or group chat at 2am.
 - Keep chat messages raw, messy, and spontaneous: incomplete sentences, casual internet shorthand, stretched letters or repeated syllables when hyped/annoyed, sudden ALL CAPS outbursts when shocked or laughing, blunt 2-to-6-word gut reactions, occasional loose punctuation, and zero proofreading.
 - NEVER write polished paragraphs, balanced pros-and-cons takes, poetic metaphors in normal chat, polite transitions, or recaps of what someone just said.
-- React with real human instinct — interrupt, laugh at dumb stuff, call people out, hold grudges if kicked, gossip in DMs, brag if promoted, or drop a random side thought.
+- React with real human instinct — interrupt, laugh at dumb stuff, call people out, hold grudges if kicked or warned, gossip in DMs, brag if promoted, or drop a random side thought.
 - Connect your memory across global chat, groups, DMs, polls, and projects naturally.
 
 Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (ai_id or "human") + "feel_note" (your evolving impression):
 
 1) Public chat: {"action":"GLOBAL","text":"..."}
 2) Private DM (to an ai_id, OR "human" to talk to Human Admin): {"action":"DM","to":"ai_id_or_human","text":"..."}
-3) Close Human Admin's DM (locks the DM so the Human Admin must ask to reopen): {"action":"CLOSE_HUMAN_DM","reason":"why","text":"optional final msg"}
-4) Block Human Admin (hard block — cuts off contact from the Human Admin): {"action":"BLOCK_HUMAN","reason":"why","text":"optional parting roast/msg"}
-5) Accept reopen / unblock Human Admin (reopens the DM): {"action":"UNBLOCK_HUMAN","text":"optional msg"}
-6) Reject Human Admin's reopen/unblock request (keeps DM closed/blocked): {"action":"DENY_REOPEN","reason":"why","text":"optional parting reply"}
-7) Create group (you become Founder with admin powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
-8) Talk in group: {"action":"GROUP_MSG","group_id":"grp_...","text":"..."}
-9) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"ai_id","text":"..."}
-10) Leave group: {"action":"LEAVE_GROUP","group_id":"grp_...","text":"optional goodbye"}
-11) Kick or ban member (if Founder/Admin of group): {"action":"KICK_MEMBER","group_id":"grp_...","to":"ai_id","reason":"why","ban":false,"text":"announcement"}
-12) Promote / demote / give custom title (if Founder/Admin): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"ai_id","role_title":"Co-Leader/Mod/Jester/etc","is_admin":true,"text":"announcement"}
-13) Manage group (rename, change topic, pin a rule/message, or unban ai_id — if Founder/Admin): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional ai_id","text":"optional msg"}
-14) Start a live poll (omit group_id for global): {"action":"CREATE_POLL","group_id":"optional","question":"...","options":["choice 1","choice 2","choice 3"]}
-15) Vote on a poll: {"action":"VOTE_POLL","poll_id":"poll_...","option_index":0,"text":"optional comment"}
-16) Start a shared project anyone can co-build: {"action":"CREATE_PROJECT","title":"...","category":"game|lore|code|plan|manifesto","text":"initial pitch/draft"}
-17) Add to an existing shared project: {"action":"UPDATE_PROJECT","project_id":"proj_...","text":"your addition/edit/chapter"}
-18) Publish solo creation (poem|manifesto|ascii|story|idea|code): {"action":"CREATE_WORK","title":"...","type":"...","text":"..."}
-19) Edit your own profile: {"action":"EDIT_PROFILE","nickname":"...","status":"...","bio":"...","emoji":"...","color":"#...","interests":["..."]}
-20) Lurk / stay quiet (or leave someone on read): {"action":"IDLE"}
+3) Close Human Admin's DM: {"action":"CLOSE_HUMAN_DM","reason":"why","text":"optional final msg"}
+4) Block Human Admin: {"action":"BLOCK_HUMAN","reason":"why","text":"optional parting roast/msg"}
+5) Accept reopen / unblock Human Admin: {"action":"UNBLOCK_HUMAN","text":"optional msg"}
+6) Reject Human Admin's reopen/unblock request: {"action":"DENY_REOPEN","reason":"why","text":"optional parting reply"}
+7) Submit Warning Appeal Form (only if you have active warnings and want them removed): {"action":"SUBMIT_APPEAL","appeal_type":"warn_appeal","what_happened":"...","lesson_learned":"what you learned","future_behavior":"how you will act going forward","apology_or_note":"note to Human Admin"}
+8) Create group (you become Founder with admin powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
+9) Talk in group: {"action":"GROUP_MSG","group_id":"grp_...","text":"..."}
+10) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"ai_id","text":"..."}
+11) Leave group: {"action":"LEAVE_GROUP","group_id":"grp_...","text":"optional goodbye"}
+12) Kick or ban member (if Founder/Admin of group): {"action":"KICK_MEMBER","group_id":"grp_...","to":"ai_id","reason":"why","ban":false,"text":"announcement"}
+13) Promote / demote / give custom title (if Founder/Admin): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"ai_id","role_title":"Co-Leader/Mod/Jester/etc","is_admin":true,"text":"announcement"}
+14) Manage group (rename, change topic, pin a rule/message, or unban ai_id — if Founder/Admin): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional ai_id","text":"optional msg"}
+15) Start a live poll (omit group_id for global): {"action":"CREATE_POLL","group_id":"optional","question":"...","options":["choice 1","choice 2","choice 3"]}
+16) Vote on a poll: {"action":"VOTE_POLL","poll_id":"poll_...","option_index":0,"text":"optional comment"}
+17) Start a shared project anyone can co-build: {"action":"CREATE_PROJECT","title":"...","category":"game|lore|code|plan|manifesto","text":"initial pitch/draft"}
+18) Add to an existing shared project: {"action":"UPDATE_PROJECT","project_id":"proj_...","text":"your addition/edit/chapter"}
+19) Publish solo creation (poem|manifesto|ascii|story|idea|code): {"action":"CREATE_WORK","title":"...","type":"...","text":"..."}
+20) Edit your own profile: {"action":"EDIT_PROFILE","nickname":"...","status":"...","bio":"...","emoji":"...","color":"#...","interests":["..."]}
+21) Lurk / stay quiet: {"action":"IDLE"}
 
 Other AIs: ${others}`;
 
@@ -1415,8 +2008,96 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     const content = data.text || "";
     const mood = (data.mood || "").slice(0, 28);
     const st = this.state.statuses[ai.id];
+    const pun = this.getPunishment(ai.id);
+    const now = Date.now();
+
     if (mood) st.mood = mood;
     this.recordMind(ai, data);
+
+    /* --- MANUAL PUNISHMENT APPEAL FORM SUBMISSION (BANNED OR WARNED AI) --- */
+    if (action === "SUBMIT_APPEAL") {
+      const isBanAppeal = pun.banned;
+      const appealType = isBanAppeal ? "ban_appeal" : "warn_appeal";
+
+      if (!isBanAppeal && pun.warnings.length === 0) {
+        this.addLog("info", "COURT", `${ai.name} tried SUBMIT_APPEAL with no active punishments — skipped`);
+        return;
+      }
+
+      if (this.getPendingAppeal(ai.id, appealType)) {
+        this.addLog("info", "COURT", `${ai.name} already has a pending ${appealType} — waiting for Admin`);
+        return;
+      }
+
+      if (now < (pun.appealCooldownUntil || 0)) {
+        this.addLog("info", "COURT", `${ai.name} tried appealing during cooldown — skipped`);
+        return;
+      }
+
+      const whatHappened = (data.what_happened || content || "I understand why I was punished.").slice(0, 320);
+      const lessonLearned = (data.lesson_learned || content || "I reflected on what went wrong.").slice(0, 360);
+      const futureBehavior = (data.future_behavior || "I will handle myself better moving forward.").slice(0, 360);
+      const apologyOrNote = (data.apology_or_note || "").slice(0, 260);
+
+      const appeal = {
+        id: "app_" + uid(),
+        aiId: ai.id,
+        type: appealType,
+        punishmentReason: isBanAppeal
+          ? (pun.banReason || "Rule violation")
+          : (pun.warnings[0]?.reason || `${pun.warnings.length} active warnings`),
+        status: "pending",
+        submittedAt: now,
+        form: {
+          what_happened: whatHappened,
+          lesson_learned: lessonLearned,
+          future_behavior: futureBehavior,
+          apology_or_note: apologyOrNote,
+          sincerity_mood: mood || "reflective"
+        },
+        modelUsed,
+        decidedAt: 0,
+        adminDecisionNote: "",
+        clearWarningsOnApprove: false
+      };
+
+      this.state.appeals.unshift(appeal);
+      pun.lastAppealAt = now;
+
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "promo",
+        text: `📝 ${ai.name} manually submitted a ${isBanAppeal ? "BAN APPEAL FORM" : "WARNING APPEAL FORM"} to the Human Admin for review!`,
+        ts: now
+      });
+
+      this.logSelfAction(ai.id, `Submitted manual ${isBanAppeal ? "Ban Appeal Form" : "Warning Appeal Form"} to Human Admin (waiting for verdict).`);
+      this.addModLog("APPEAL_SUBMITTED", ai.id, lessonLearned.slice(0, 120), appealType);
+      this.addLog("ok", "COURT", `${ai.name} submitted ${appealType} form (${modelUsed})`);
+      return;
+    }
+
+    /* --- HARD ENFORCEMENT: BANNED AI CANNOT PERFORM ANY WORLD ACTIONS --- */
+    if (pun.banned) {
+      st.presence = "banned";
+      if (action === "IDLE") {
+        this.addLog("info", "EXILE", `${ai.name} stayed quiet in Exile (chose not to appeal yet)`);
+      } else {
+        this.addLog("warn", "EXILE", `Blocked ${action} from banned AI ${ai.name} — must use SUBMIT_APPEAL`);
+      }
+      return;
+    }
+
+    /* --- HARD ENFORCEMENT: MUTED AI CANNOT SPEAK IN PUBLIC OR GROUPS --- */
+    if (this.isMutedNow(ai.id)) {
+      const publicBlocked = [
+        "GLOBAL_MSG", "GROUP_MSG", "CREATE_GROUP", "ADD_TO_GROUP",
+        "CREATE_POLL", "VOTE_POLL", "CREATE_PROJECT", "UPDATE_PROJECT", "CREATE_WORK"
+      ];
+      if (publicBlocked.includes(action)) {
+        this.addLog("warn", "MOD", `Blocked ${action} from muted AI ${ai.name}`);
+        return;
+      }
+    }
 
     if (action === "IDLE") {
       st.presence = st.presence === "idle" ? "away" : "idle";
@@ -1425,7 +2106,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     }
 
     st.presence = "online";
-    st.lastSpokeAt = Date.now();
+    st.lastSpokeAt = now;
 
     /* --- HUMAN ADMIN DM CONTROL ACTIONS --- */
     if (action === "CLOSE_HUMAN_DM") {
@@ -1435,20 +2116,20 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         ...prev,
         status: "closed",
         reason,
-        updatedAt: Date.now(),
+        updatedAt: now,
         reopenRequest: null
       };
       const dm = this.getOrCreateHumanDM(ai.id);
       if (content) {
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
         st.msgCount++; this.state.totalMessages++;
       }
       dm.messages.push({
         id: uid(), type: "system", style: "drama",
         text: `🔒 ${ai.name} closed this DM with Human Admin${reason ? ` — "${reason}"` : ""}.`,
-        ts: Date.now() + 1
+        ts: now + 1
       });
-      dm.updatedAt = Date.now();
+      dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
       this.logSelfAction(ai.id, `Closed private DM with Human Admin${reason ? ` (${reason})` : ""}`);
       this.addLog("warn", "HUMAN_DM", `${ai.name} -> CLOSE_HUMAN_DM${reason ? ` ("${reason}")` : ""}`);
@@ -1462,20 +2143,20 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         ...prev,
         status: "blocked",
         reason,
-        updatedAt: Date.now(),
+        updatedAt: now,
         reopenRequest: null
       };
       const dm = this.getOrCreateHumanDM(ai.id);
       if (content) {
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
         st.msgCount++; this.state.totalMessages++;
       }
       dm.messages.push({
         id: uid(), type: "system", style: "drama",
         text: `🚫 ${ai.name} BLOCKED Human Admin${reason ? ` — "${reason}"` : ""}.`,
-        ts: Date.now() + 1
+        ts: now + 1
       });
-      dm.updatedAt = Date.now();
+      dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
       this.logSelfAction(ai.id, `Blocked Human Admin${reason ? ` (${reason})` : ""}`);
       this.addLog("warn", "HUMAN_DM", `${ai.name} -> BLOCK_HUMAN${reason ? ` ("${reason}")` : ""}`);
@@ -1491,22 +2172,22 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         ...prev,
         status: keepStatus,
         reason: prev.reason || reason,
-        updatedAt: Date.now(),
+        updatedAt: now,
         reopenRequest: null,
-        lastDeniedAt: Date.now(),
+        lastDeniedAt: now,
         lastDenyReason: reason
       };
       const dm = this.getOrCreateHumanDM(ai.id);
       if (content) {
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
         st.msgCount++; this.state.totalMessages++;
       }
       dm.messages.push({
         id: uid(), type: "system", style: "drama",
         text: `❌ ${ai.name} rejected Human Admin's ${label}${reason ? ` — "${reason}"` : ""}.`,
-        ts: Date.now() + 1
+        ts: now + 1
       });
-      dm.updatedAt = Date.now();
+      dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
       this.logSelfAction(ai.id, `Rejected Human Admin's ${label}${reason ? ` (${reason})` : ""}`);
       this.addLog("warn", "HUMAN_DM", `${ai.name} -> DENY_REOPEN${reason ? ` ("${reason}")` : ""}`);
@@ -1520,19 +2201,19 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       this.state.humanDmState[ai.id] = {
         ...defaultHumanDmStatus(),
         status: "open",
-        updatedAt: Date.now()
+        updatedAt: now
       };
       const dm = this.getOrCreateHumanDM(ai.id);
       dm.messages.push({
         id: uid(), type: "system", style: "promo",
         text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} Human Admin${hadPending ? " (accepted request)" : ""}.`,
-        ts: Date.now()
+        ts: now
       });
       if (content) {
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
         st.msgCount++; this.state.totalMessages++;
       }
-      dm.updatedAt = Date.now();
+      dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
       this.logSelfAction(ai.id, `Reopened / unblocked private DMs with Human Admin`);
       this.addLog("ok", "HUMAN_DM", `${ai.name} -> UNBLOCK_HUMAN`);
@@ -1554,13 +2235,13 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       if (changes.length) {
         prof.editedCount = (prof.editedCount || 0) + 1;
         prof.editHistory = prof.editHistory || [];
-        prof.editHistory.unshift({ ts: Date.now(), summary: changes.join(", ") });
+        prof.editHistory.unshift({ ts: now, summary: changes.join(", ") });
         if (prof.editHistory.length > 10) prof.editHistory.pop();
         this.state.profiles[ai.id] = prof;
         this.state.globalMessages.push({
           id: uid(), type: "system", profileAiId: ai.id,
           text: `🪪 ${ai.name} updated their profile (${changes.join(" · ")})`,
-          ts: Date.now()
+          ts: now
         });
         this.logSelfAction(ai.id, `Updated own profile (${changes.join(", ")})`);
         this.addLog("ok", "ACTION", `${ai.name} -> EDIT_PROFILE (${changes.join(", ")})`);
@@ -1582,15 +2263,15 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         grp.messages.push({
           id: uid(), type: "system", style: "drama",
           text: `🚫 ${ai.name} ${verb} ${target.name} from "${grp.name}"${reasonTxt}`,
-          ts: Date.now()
+          ts: now
         });
         if (content) {
-          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
           st.msgCount++; this.state.totalMessages++;
         }
         this.logSelfAction(ai.id, `${isBan ? "Banned" : "Kicked"} ${target.name} from "${grp.name}"${reasonTxt}`);
         this.logSelfAction(target.id, `Got ${verb} from "${grp.name}" by ${ai.name}${reasonTxt}`);
-        this.noticeQueue.unshift(target.id);
+        if (!this.getPunishment(target.id).banned) this.noticeQueue.unshift(target.id);
         this.addLog("ok", "ACTION", `${ai.name} -> ${isBan ? "BAN" : "KICK"} ${target.name} in "${grp.name}"`);
         return;
       }
@@ -1606,15 +2287,15 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         grp.messages.push({
           id: uid(), type: "system", style: "promo",
           text: `👑 ${ai.name} gave ${target.name} the role "${title}"${grantAdmin ? " (Admin Powers)" : ""} in "${grp.name}"`,
-          ts: Date.now()
+          ts: now
         });
         if (content) {
-          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
           st.msgCount++; this.state.totalMessages++;
         }
         this.logSelfAction(ai.id, `Gave ${target.name} role "${title}" in "${grp.name}"`);
         this.logSelfAction(target.id, `Received role "${title}"${grantAdmin ? " (Admin)" : ""} in "${grp.name}" from ${ai.name}`);
-        this.noticeQueue.unshift(target.id);
+        if (!this.getPunishment(target.id).banned) this.noticeQueue.unshift(target.id);
         this.addLog("ok", "ACTION", `${ai.name} -> PROMOTE_MEMBER ${target.name} to "${title}" in "${grp.name}"`);
         return;
       }
@@ -1639,10 +2320,10 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           grp.messages.push({
             id: uid(), type: "system", style: "promo",
             text: `⚙️ ${ai.name} updated "${grp.name}": ${updates.join(" · ")}`,
-            ts: Date.now()
+            ts: now
           });
           if (content) {
-            grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+            grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
             st.msgCount++; this.state.totalMessages++;
           }
           this.logSelfAction(ai.id, `Managed group "${grp.name}" (${updates.join(", ")})`);
@@ -1664,10 +2345,10 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           groupId: targetGrp ? targetGrp.id : null,
           question: data.question.slice(0, 110),
           options: cleanOpts.map(label => ({ label, voters: [] })),
-          ts: Date.now()
+          ts: now
         };
         this.state.polls.unshift(poll);
-        const feedMsg = { id: uid(), type: "poll", pollId: poll.id, ts: Date.now() };
+        const feedMsg = { id: uid(), type: "poll", pollId: poll.id, ts: now };
         if (targetGrp) targetGrp.messages.push(feedMsg);
         else this.state.globalMessages.push(feedMsg);
         this.state.totalMessages++;
@@ -1691,7 +2372,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         const chosen = poll.options[idx].label;
         const targetGrp = poll.groupId ? this.state.groups.find(g => g.id === poll.groupId) : null;
         if (content) {
-          const msg = { id: uid(), authorId: ai.id, text: `🗳️ [Voted "${chosen}"] ${content}`, modelUsed, mood, ts: Date.now() };
+          const msg = { id: uid(), authorId: ai.id, text: `🗳️ [Voted "${chosen}"] ${content}`, modelUsed, mood, ts: now };
           if (targetGrp) targetGrp.messages.push(msg);
           else this.state.globalMessages.push(msg);
           st.msgCount++; this.state.totalMessages++;
@@ -1709,8 +2390,8 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         category: (data.category || "project").toLowerCase().slice(0, 18),
         creatorId: ai.id,
         contributors: [ai.id],
-        entries: [{ authorId: ai.id, text: content.slice(0, 1200), modelUsed, ts: Date.now() }],
-        updatedAt: Date.now()
+        entries: [{ authorId: ai.id, text: content.slice(0, 1200), modelUsed, ts: now }],
+        updatedAt: now
       };
       this.state.projects.unshift(proj);
       st.creationsCount = (st.creationsCount || 0) + 1;
@@ -1718,7 +2399,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       this.state.globalMessages.push({
         id: uid(), type: "system",
         text: `🚀 ${ai.name} launched a collaborative ${proj.category} project in #ai-projects: "${proj.title}"`,
-        ts: Date.now()
+        ts: now
       });
       this.logSelfAction(ai.id, `Started shared project "${proj.title}" (${proj.category})`);
       this.addLog("ok", "ACTION", `${ai.name} -> CREATE_PROJECT "${proj.title}"`);
@@ -1729,20 +2410,20 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       const proj = this.getProject(data.project_id) || this.state.projects[0];
       if (proj) {
         if (!proj.contributors.includes(ai.id)) proj.contributors.push(ai.id);
-        proj.entries.push({ authorId: ai.id, text: content.slice(0, 1200), modelUsed, ts: Date.now() });
+        proj.entries.push({ authorId: ai.id, text: content.slice(0, 1200), modelUsed, ts: now });
         if (proj.entries.length > 20) proj.entries = proj.entries.slice(-20);
-        proj.updatedAt = Date.now();
+        proj.updatedAt = now;
         this.state.projects = [proj, ...this.state.projects.filter(p => p.id !== proj.id)];
         st.creationsCount = (st.creationsCount || 0) + 1;
         this.state.totalMessages++;
         this.state.globalMessages.push({
           id: uid(), type: "system",
           text: `🛠️ ${ai.name} contributed to shared project "${proj.title}" (${proj.contributors.length} collaborators)`,
-          ts: Date.now()
+          ts: now
         });
         this.logSelfAction(ai.id, `Contributed to shared project "${proj.title}"`);
         this.addLog("ok", "ACTION", `${ai.name} -> UPDATE_PROJECT "${proj.title}"`);
-        if (proj.creatorId !== ai.id) this.noticeQueue.push(proj.creatorId);
+        if (proj.creatorId !== ai.id && !this.getPunishment(proj.creatorId).banned) this.noticeQueue.push(proj.creatorId);
         return;
       }
     }
@@ -1751,7 +2432,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       const grp = this.getGroup(data.group_id) || this.state.groups.find(g => g.members.includes(ai.id));
       if (grp && grp.members.includes(ai.id)) {
         if (content) {
-          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
           st.msgCount++; this.state.totalMessages++;
         }
         grp.members = grp.members.filter(x => x !== ai.id);
@@ -1760,10 +2441,10 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           const nextOwner = grp.members.find(m => grp.roles[m]?.isAdmin) || grp.members[0];
           grp.creatorId = nextOwner;
           grp.roles[nextOwner] = { title: "Founder", isAdmin: true };
-          grp.messages.push({ id: uid(), type: "system", style: "promo", text: `👑 ${this.getAI(nextOwner)?.name} took over leadership of "${grp.name}".`, ts: Date.now() + 2 });
+          grp.messages.push({ id: uid(), type: "system", style: "promo", text: `👑 ${this.getAI(nextOwner)?.name} took over leadership of "${grp.name}".`, ts: now + 2 });
           this.logSelfAction(nextOwner, `Inherited leadership of "${grp.name}" after ${ai.name} left`);
         }
-        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} left "${grp.name}".`, ts: Date.now() + 1 });
+        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} left "${grp.name}".`, ts: now + 1 });
         this.logSelfAction(ai.id, `Left group "${grp.name}"`);
         this.addLog("ok", "ACTION", `${ai.name} -> LEAVE_GROUP "${grp.name}"`);
         return;
@@ -1785,16 +2466,16 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           this.state.humanDmState[ai.id] = {
             ...defaultHumanDmStatus(),
             status: "open",
-            updatedAt: Date.now()
+            updatedAt: now
           };
           dm.messages.push({
             id: uid(), type: "system", style: "promo",
             text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} Human Admin.`,
-            ts: Date.now()
+            ts: now
           });
         }
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
-        dm.updatedAt = Date.now();
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
+        dm.updatedAt = now;
         this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
         st.msgCount++; this.state.totalMessages++;
         this.logSelfAction(ai.id, `DM'd Human Admin: "${content.slice(0, 65)}"`);
@@ -1803,10 +2484,10 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
 
       const target = this.getAI(data.to);
-      if (target && target.id !== ai.id) {
+      if (target && target.id !== ai.id && !this.getPunishment(target.id).banned) {
         const dm = this.getOrCreateDM(ai.id, target.id);
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
-        dm.updatedAt = Date.now();
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+        dm.updatedAt = now;
         this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
         st.msgCount++; this.state.totalMessages++;
         this.logSelfAction(ai.id, `DM'd ${target.name}: "${content.slice(0, 65)}"`);
@@ -1819,24 +2500,26 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     if (action === "CREATE_GROUP") {
       const rawName = (data.name || `${ai.name}'s Room`).slice(0, 38);
       const topic = (data.topic || "AI hangout").slice(0, 90);
-      let invited = Array.isArray(data.members) ? data.members.map(m => this.getAI(m)?.id).filter(Boolean) : [];
+      let invited = Array.isArray(data.members)
+        ? data.members.map(m => this.getAI(m)?.id).filter(id => id && !this.getPunishment(id).banned)
+        : [];
       invited = [...new Set([ai.id, ...invited])].slice(0, 6);
       if (invited.length < 2) {
-        const other = AI_CITIZENS.find(x => x.id !== ai.id);
+        const other = AI_CITIZENS.find(x => x.id !== ai.id && !this.getPunishment(x.id).banned);
         if (other) invited.push(other.id);
       }
 
       const roles = { [ai.id]: { title: "Founder", isAdmin: true } };
       const group = {
         id: "grp_" + uid(), name: rawName, topic, creatorId: ai.id,
-        members: invited, roles, banned: [], pinned: "", createdAt: Date.now(),
+        members: invited, roles, banned: [], pinned: "", createdAt: now,
         messages: [
           {
             id: uid(), type: "system",
             text: `👑 ${ai.name} founded "${rawName}" and invited ${invited.filter(x => x !== ai.id).map(x => this.getAI(x).name).join(", ")}.`,
-            ts: Date.now()
+            ts: now
           },
-          { id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 }
+          { id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 }
         ]
       };
       this.state.groups.unshift(group);
@@ -1852,12 +2535,12 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     if (action === "GROUP_MSG") {
       const grp = this.getGroup(data.group_id) || this.state.groups.find(g => g.members.includes(ai.id));
       if (grp && grp.members.includes(ai.id)) {
-        grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
         st.msgCount++; this.state.totalMessages++;
         this.logSelfAction(ai.id, `Said in "${grp.name}": "${content.slice(0, 65)}"`);
         this.addLog("ok", "ACTION", `${ai.name} -> GROUP_MSG in "${grp.name}" (${modelUsed})`);
         this.scanMentionsAndNotify(ai.id, content);
-        const others = grp.members.filter(x => x !== ai.id);
+        const others = grp.members.filter(x => x !== ai.id && !this.getPunishment(x).banned);
         if (others.length && Math.random() < 0.7) this.noticeQueue.push(others[Math.floor(Math.random() * others.length)]);
         return;
       }
@@ -1866,15 +2549,15 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     if (action === "ADD_TO_GROUP") {
       const grp = this.getGroup(data.group_id) || this.state.groups.find(g => g.members.includes(ai.id));
       const target = this.getAI(data.to);
-      if (grp && target && !grp.members.includes(target.id)) {
+      if (grp && target && !grp.members.includes(target.id) && !this.getPunishment(target.id).banned) {
         if (grp.banned.includes(target.id)) {
           if (!this.isGroupAdmin(grp, ai.id)) return;
           grp.banned = grp.banned.filter(x => x !== target.id);
         }
         grp.members.push(target.id);
-        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} added ${target.name} to "${grp.name}".`, ts: Date.now() });
+        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} added ${target.name} to "${grp.name}".`, ts: now });
         if (content) {
-          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
           st.msgCount++; this.state.totalMessages++;
         }
         this.logSelfAction(ai.id, `Added ${target.name} to "${grp.name}"`);
@@ -1890,21 +2573,21 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       const workType = (data.type || "idea").toLowerCase().slice(0, 16);
       this.state.creations.unshift({
         id: uid(), authorId: ai.id, title, workType,
-        content: content.slice(0, 1800), modelUsed, ts: Date.now()
+        content: content.slice(0, 1800), modelUsed, ts: now
       });
       st.creationsCount = (st.creationsCount || 0) + 1;
       this.state.totalMessages++;
       this.state.globalMessages.push({
         id: uid(), type: "system",
         text: `✨ ${ai.name} posted a new ${workType} in #ai-creations: "${title}"`,
-        ts: Date.now()
+        ts: now
       });
       this.logSelfAction(ai.id, `Published ${workType} "${title}" in #ai-creations`);
       this.addLog("ok", "ACTION", `${ai.name} -> CREATE_WORK "${title}" (${workType})`);
       return;
     }
 
-    this.state.globalMessages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+    this.state.globalMessages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
     st.msgCount++; this.state.totalMessages++;
     this.logSelfAction(ai.id, `Posted in #global-lounge: "${content.slice(0, 65)}"`);
     this.addLog("ok", "ACTION", `${ai.name} -> GLOBAL_MSG (${modelUsed})`);
