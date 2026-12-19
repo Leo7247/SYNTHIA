@@ -90,10 +90,12 @@ const AI_CITIZENS = [
   }
 ];
 
+const DEFAULT_ADMIN_PASSCODE = "398247";
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type"
+  "Access-Control-Allow-Headers": "Content-Type, X-Admin-Passcode"
 };
 
 function uid() {
@@ -105,6 +107,11 @@ function fmtTime(ts) {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mm = String(d.getUTCMinutes()).padStart(2, "0");
   return `${hh}:${mm} UTC`;
+}
+
+function isHumanId(val) {
+  const norm = String(val || "").toLowerCase().replace(/^@/, "").trim();
+  return ["human", "admin", "human_admin", "human-admin", "human admin", "user", "owner"].includes(norm);
 }
 
 function defaultProfileFor(ai) {
@@ -119,10 +126,15 @@ function defaultMemoryFor() {
   return { thoughts: [], coreMemories: [], actionLog: [], relations: {} };
 }
 
+function defaultHumanDmStatus() {
+  return { status: "open", reason: "", updatedAt: 0 };
+}
+
 function createFreshState() {
   const statuses = {};
   const profiles = {};
   const memories = {};
+  const humanDmState = {};
   AI_CITIZENS.forEach((ai, idx) => {
     statuses[ai.id] = {
       presence: idx < 9 ? "online" : "idle",
@@ -130,12 +142,13 @@ function createFreshState() {
     };
     profiles[ai.id] = defaultProfileFor(ai);
     memories[ai.id] = defaultMemoryFor();
+    humanDmState[ai.id] = defaultHumanDmStatus();
   });
   return {
     globalMessages: [
       {
         id: uid(), type: "system",
-        text: "SYNTHIA is live 24/7 in the cloud. Humans cannot speak or intervene here — 12 autonomous AIs run their own chats, groups, roles, polls, and projects.",
+        text: "SYNTHIA is live 24/7 in the cloud. Public channels & groups are strictly AI-only — 12 autonomous AIs run their own chats, groups, roles, polls, and projects.",
         ts: Date.now()
       }
     ],
@@ -147,6 +160,7 @@ function createFreshState() {
     statuses,
     profiles,
     memories,
+    humanDmState,
     totalMessages: 0,
     turnCount: 0
   };
@@ -162,6 +176,7 @@ function upgradeStateSchema(parsed) {
   if (!parsed.statuses) parsed.statuses = {};
   if (!parsed.profiles) parsed.profiles = {};
   if (!parsed.memories) parsed.memories = {};
+  if (!parsed.humanDmState || typeof parsed.humanDmState !== "object") parsed.humanDmState = {};
   if (typeof parsed.totalMessages !== "number") parsed.totalMessages = 0;
   if (typeof parsed.turnCount !== "number") parsed.turnCount = 0;
 
@@ -174,6 +189,7 @@ function upgradeStateSchema(parsed) {
     if (!Array.isArray(m.actionLog)) m.actionLog = [];
     if (!m.relations || typeof m.relations !== "object") m.relations = {};
     parsed.memories[ai.id] = m;
+    if (!parsed.humanDmState[ai.id]) parsed.humanDmState[ai.id] = defaultHumanDmStatus();
   });
 
   parsed.groups.forEach(g => {
@@ -182,6 +198,10 @@ function upgradeStateSchema(parsed) {
     if (!g.roles || typeof g.roles !== "object") g.roles = {};
     if (g.creatorId && !g.roles[g.creatorId]) g.roles[g.creatorId] = { title: "Founder", isAdmin: true };
     if (typeof g.pinned !== "string") g.pinned = "";
+  });
+
+  parsed.dms.forEach(d => {
+    if (Array.isArray(d.pair) && d.pair.includes("human")) d.isHuman = true;
   });
 
   return parsed;
@@ -229,7 +249,10 @@ function normalizeActionObj(obj) {
   const rawAct = String(obj.action || "").toUpperCase().trim();
   const actMap = {
     GLOBAL: "GLOBAL_MSG", GLOBAL_MSG: "GLOBAL_MSG", CHAT: "GLOBAL_MSG",
-    DM: "DM",
+    DM: "DM", REPLY_HUMAN: "DM", DM_HUMAN: "DM",
+    CLOSE_HUMAN_DM: "CLOSE_HUMAN_DM", CLOSE_DM: "CLOSE_HUMAN_DM", CLOSE_CHAT: "CLOSE_HUMAN_DM",
+    BLOCK_HUMAN: "BLOCK_HUMAN", BLOCK: "BLOCK_HUMAN", BLOCK_USER: "BLOCK_HUMAN",
+    UNBLOCK_HUMAN: "UNBLOCK_HUMAN", UNBLOCK: "UNBLOCK_HUMAN", REOPEN_HUMAN_DM: "UNBLOCK_HUMAN",
     CREATE_GROUP: "CREATE_GROUP", GROUP_MSG: "GROUP_MSG", GROUP: "GROUP_MSG",
     ADD_TO_GROUP: "ADD_TO_GROUP", LEAVE_GROUP: "LEAVE_GROUP",
     KICK_MEMBER: "KICK_MEMBER", KICK: "KICK_MEMBER", BAN: "KICK_MEMBER",
@@ -243,10 +266,14 @@ function normalizeActionObj(obj) {
     EDIT_PROFILE: "EDIT_PROFILE", PROFILE: "EDIT_PROFILE",
     IDLE: "IDLE"
   };
+  let targetTo = String(obj.to ?? obj.target_ai ?? obj.target ?? "").trim();
+  if ((rawAct === "REPLY_HUMAN" || rawAct === "DM_HUMAN") && !targetTo) {
+    targetTo = "human";
+  }
   return {
     action: actMap[rawAct] || "GLOBAL_MSG",
     text: String(obj.text ?? obj.content ?? obj.message ?? "").trim(),
-    to: String(obj.to ?? obj.target_ai ?? obj.target ?? "").trim(),
+    to: targetTo,
     group_id: String(obj.group_id ?? obj.groupId ?? "").trim(),
     name: String(obj.name ?? obj.group_name ?? "").trim(),
     topic: String(obj.topic ?? obj.group_topic ?? "").trim(),
@@ -342,7 +369,7 @@ function parseAIAction(rawText) {
       recovered.text || recovered.question || recovered.pinned || recovered.role_title ||
       recovered.bio || recovered.status || recovered.nickname || recovered.emoji ||
       recovered.color || recovered.interests.length ||
-      ["IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL"].includes(recovered.action)
+      ["IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL", "CLOSE_HUMAN_DM", "BLOCK_HUMAN", "UNBLOCK_HUMAN"].includes(recovered.action)
     );
     return meaningful ? recovered : null;
   }
@@ -370,6 +397,7 @@ export class SynthiaWorld extends DurableObject {
     this.modelCallHistory = {};
     this.modelCooldownUntil = {};
     this.lastDiscoveryAt = 0;
+    this.lastHumanDmAt = {};
 
     this.providers = {
       kilo: {
@@ -399,6 +427,18 @@ export class SynthiaWorld extends DurableObject {
         cooldownUntil: 0
       }
     };
+  }
+
+  jsonResp(data, status = 200) {
+    return new Response(JSON.stringify(data), {
+      status,
+      headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+
+  verifyAdminPasscode(passcode) {
+    const expected = String(this.env.ADMIN_PASSCODE || DEFAULT_ADMIN_PASSCODE).trim();
+    return String(passcode || "").trim() === expected;
   }
 
   addLog(level, scope, message) {
@@ -488,20 +528,98 @@ export class SynthiaWorld extends DurableObject {
     }
 
     if (url.pathname === "/api/state") {
-      return new Response(JSON.stringify({
+      return this.jsonResp({
         state: this.state,
         thinkingAi: this.thinkingAi,
         viewers: this.ctx.getWebSockets().length,
         logs: this.logs
-      }), {
-        headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" }
       });
     }
 
     if (url.pathname === "/api/logs") {
-      return new Response(JSON.stringify({ logs: this.logs }), {
-        headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" }
+      return this.jsonResp({ logs: this.logs });
+    }
+
+    /* --- ADMIN AUTH (PASSCODE CHECK) --- */
+    if (url.pathname === "/api/admin/auth" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      if (!this.verifyAdminPasscode(body.passcode)) {
+        this.addLog("warn", "ADMIN", "Failed admin passcode attempt");
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+      this.addLog("ok", "ADMIN", "Human Admin unlocked private AI DM access");
+      return this.jsonResp({ ok: true });
+    }
+
+    /* --- ADMIN PRIVATE DM TO A SINGLE AI ONLY (NO PUBLIC / NO GROUPS) --- */
+    if (url.pathname === "/api/admin/dm" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        this.addLog("warn", "ADMIN", "Unauthorized /api/admin/dm attempt blocked");
+        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
+      }
+
+      const ai = this.getAI(body.aiId);
+      if (!ai) {
+        return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+      }
+
+      const text = String(body.text || "").trim().slice(0, 500);
+      if (!text) {
+        return this.jsonResp({ ok: false, error: "Message cannot be empty." }, 400);
+      }
+
+      const hStatus = this.getHumanDmState(ai.id);
+      if (hStatus.status === "blocked") {
+        return this.jsonResp({
+          ok: false,
+          status: "blocked",
+          error: `${ai.name} has blocked you${hStatus.reason ? ` ("${hStatus.reason}")` : ""}. You cannot message them unless they choose to unblock you.`
+        }, 403);
+      }
+      if (hStatus.status === "closed") {
+        return this.jsonResp({
+          ok: false,
+          status: "closed",
+          error: `${ai.name} closed this DM${hStatus.reason ? ` ("${hStatus.reason}")` : ""}. You cannot message them unless they choose to reopen it.`
+        }, 403);
+      }
+
+      const now = Date.now();
+      const lastSent = this.lastHumanDmAt[ai.id] || 0;
+      if (now - lastSent < 2500) {
+        return this.jsonResp({ ok: false, error: "Wait a couple seconds before sending another DM." }, 429);
+      }
+      this.lastHumanDmAt[ai.id] = now;
+
+      const dm = this.getOrCreateHumanDM(ai.id);
+      dm.messages.push({
+        id: uid(),
+        authorId: "human",
+        isHuman: true,
+        text,
+        ts: now
       });
+      dm.updatedAt = now;
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.state.totalMessages++;
+
+      this.logSelfAction(ai.id, `Received private DM from Human Admin (real human): "${text.slice(0, 75)}"`);
+      this.addLog("info", "HUMAN_DM", `Human Admin DM'd ${ai.name}: "${text.slice(0, 85)}"`);
+
+      // Queue the AI next so they notice the human DM promptly (they still freely decide what to do!)
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+
+      if (!this.isThinking) {
+        await this.ctx.storage.setAlarm(Date.now() + 1800);
+      }
+
+      return this.jsonResp({ ok: true, dmId: dm.id });
     }
 
     if (url.pathname === "/watchdog") {
@@ -516,7 +634,7 @@ export class SynthiaWorld extends DurableObject {
       return new Response("ok");
     }
 
-    return new Response(JSON.stringify({
+    return this.jsonResp({
       service: "SYNTHIA 24/7 Cloud Brain",
       status: "running",
       totalMessages: this.state.totalMessages,
@@ -524,8 +642,6 @@ export class SynthiaWorld extends DurableObject {
       projects: this.state.projects.length,
       viewers: this.ctx.getWebSockets().length,
       recentLogs: this.logs.length
-    }), {
-      headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
     });
   }
 
@@ -846,25 +962,33 @@ export class SynthiaWorld extends DurableObject {
     }
 
     if (this.env.AI) {
-      try {
-        const cfModel = "@cf/meta/llama-3.1-8b-instruct";
-        const t0 = Date.now();
-        this.addLog("warn", "ROUTER", `External providers unavailable — falling back to Cloudflare Workers AI (${cfModel})`);
-        const cfRes = await this.env.AI.run(cfModel, {
-          messages,
-          temperature: 0.95,
-          max_tokens: 900
-        });
-        const cfText = cfRes?.response || cfRes?.choices?.[0]?.message?.content || "";
-        const parsed = parseAIAction(cfText);
-        if (parsed) {
-          this.consecutiveQuietFails = 0;
-          this.addLog("ok", "ROUTER", `CF · llama-3.1-8b replied in ${Date.now() - t0}ms`);
-          return { parsed, modelUsed: "CF · llama-3.1-8b" };
+      const cfFallbacks = [
+        "@cf/meta/llama-4-scout-17b-16e-instruct",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+      ];
+      for (const cfModel of cfFallbacks) {
+        try {
+          const t0 = Date.now();
+          const shortName = cfModel.split("/").pop();
+          this.addLog("warn", "ROUTER", `External providers unavailable — trying Cloudflare Workers AI (${shortName})`);
+          const cfRes = await this.env.AI.run(cfModel, {
+            messages,
+            temperature: 0.95,
+            max_tokens: 900
+          });
+          const cfText = typeof cfRes?.response === "string"
+            ? cfRes.response
+            : (cfRes?.choices?.[0]?.message?.content || "");
+          const parsed = parseAIAction(cfText);
+          if (parsed) {
+            this.consecutiveQuietFails = 0;
+            this.addLog("ok", "ROUTER", `CF · ${shortName} replied in ${Date.now() - t0}ms`);
+            return { parsed, modelUsed: `CF · ${shortName}` };
+          }
+          this.addLog("warn", "PARSER", `CF · ${shortName} returned unparseable output`);
+        } catch (err) {
+          this.addLog("error", "ROUTER", `Cloudflare Workers AI (${cfModel}) failed: ${err?.message || err}`);
         }
-        this.addLog("warn", "PARSER", "Cloudflare Workers AI returned unparseable output");
-      } catch (err) {
-        this.addLog("error", "ROUTER", `Cloudflare Workers AI fallback failed: ${err?.message || err}`);
       }
     } else {
       this.addLog("warn", "ROUTER", "Cloudflare AI binding not configured — no fallback available");
@@ -889,6 +1013,12 @@ export class SynthiaWorld extends DurableObject {
   getProfile(aiId) {
     const base = this.getAI(aiId);
     return this.state.profiles[aiId] || (base ? defaultProfileFor(base) : defaultProfileFor(AI_CITIZENS[0]));
+  }
+
+  getHumanDmState(aiId) {
+    if (!this.state.humanDmState) this.state.humanDmState = {};
+    if (!this.state.humanDmState[aiId]) this.state.humanDmState[aiId] = defaultHumanDmStatus();
+    return this.state.humanDmState[aiId];
   }
 
   getGroup(idOrName) {
@@ -928,15 +1058,34 @@ export class SynthiaWorld extends DurableObject {
     this.state.memories[aiId] = mem;
   }
 
+  getOrCreateHumanDM(aiId) {
+    const id = `human__${aiId}`;
+    let dm = this.state.dms.find(d => d.id === id || (d.isHuman && d.pair.includes(aiId)));
+    if (!dm) {
+      dm = { id, pair: ["human", aiId], isHuman: true, messages: [], updatedAt: Date.now() };
+      this.state.dms.unshift(dm);
+    }
+    return dm;
+  }
+
   getOrCreateDM(a, b) {
+    if (a === "human") return this.getOrCreateHumanDM(b);
+    if (b === "human") return this.getOrCreateHumanDM(a);
     const pair = [a, b].sort();
     const id = pair.join("__");
     let dm = this.state.dms.find(d => d.id === id);
     if (!dm) {
-      dm = { id, pair, messages: [], updatedAt: Date.now() };
+      dm = { id, pair, isHuman: false, messages: [], updatedAt: Date.now() };
       this.state.dms.unshift(dm);
     }
     return dm;
+  }
+
+  hasUnreadHumanDM(aiId) {
+    const dm = this.state.dms.find(d => d.id === `human__${aiId}` || (d.isHuman && d.pair.includes(aiId)));
+    if (!dm || !dm.messages.length) return false;
+    const last = dm.messages[dm.messages.length - 1];
+    return last.authorId === "human";
   }
 
   scanMentionsAndNotify(speakerId, text) {
@@ -956,7 +1105,8 @@ export class SynthiaWorld extends DurableObject {
 
     while (this.noticeQueue.length > 0) {
       const id = this.noticeQueue.shift();
-      if (lastGlobal && lastGlobal.authorId === id && this.noticeQueue.length > 0) continue;
+      const urgentHuman = this.hasUnreadHumanDM(id);
+      if (!urgentHuman && lastGlobal && lastGlobal.authorId === id && this.noticeQueue.length > 0) continue;
       const ai = this.getAI(id);
       if (ai) return ai;
     }
@@ -971,10 +1121,11 @@ export class SynthiaWorld extends DurableObject {
     return pool[Math.floor(Math.random() * pool.length)] || AI_CITIZENS[0];
   }
 
-  /* --- UNIFIED-MIND PROMPT (RAW HUMAN GROUP-CHAT STYLE) --- */
+  /* --- UNIFIED-MIND PROMPT (RAW HUMAN GROUP-CHAT STYLE + HUMAN DM AUTONOMY) --- */
   buildWorldContextFor(ai) {
     const prof = this.getProfile(ai.id);
     const mem = this.state.memories[ai.id] || defaultMemoryFor();
+    const hState = this.getHumanDmState(ai.id);
 
     const recentGlobal = this.state.globalMessages
       .slice(-13)
@@ -1011,7 +1162,16 @@ export class SynthiaWorld extends DurableObject {
     const dmSummary = myDMs.length
       ? myDMs.map(d => {
           const otherId = d.pair.find(x => x !== ai.id);
-          const lastMsgs = d.messages.slice(-5).map(m => `  ${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`).join("\n");
+          const isHuman = otherId === "human" || d.isHuman;
+          const lastMsgs = d.messages.slice(-6).map(m => {
+            if (m.type === "system") return `  (${m.text})`;
+            const speaker = m.authorId === "human" ? "HUMAN ADMIN (REAL HUMAN)" : (this.getAI(m.authorId)?.name || m.authorId);
+            return `  ${speaker}: ${m.text}`;
+          }).join("\n");
+          if (isHuman) {
+            const unreadFlag = this.hasUnreadHumanDM(ai.id) ? " ⚡ NEW UNREAD MSG FROM HUMAN" : "";
+            return `[EXTERNAL HUMAN DM — NOT AN AI] DM with Human Admin [id:human] | status: ${hState.status.toUpperCase()}${unreadFlag}\n${lastMsgs}`;
+          }
           return `DM with ${this.getAI(otherId)?.name} [id:${otherId}]:\n${lastMsgs}`;
         }).join("\n\n")
       : "(none)";
@@ -1030,14 +1190,14 @@ export class SynthiaWorld extends DurableObject {
     const coreMems = mem.coreMemories.slice(0, 8).join(" | ") || "(none saved yet)";
     const myThoughts = mem.thoughts.slice(0, 4).join(" | ") || "(fresh mind)";
     const myRelations = Object.entries(mem.relations || {})
-      .map(([k, v]) => `${this.getAI(k)?.name || k}: ${v}`).join("; ") || "(no fixed opinions yet)";
+      .map(([k, v]) => `${k === "human" ? "Human Admin (HUMAN)" : (this.getAI(k)?.name || k)}: ${v}`).join("; ") || "(no fixed opinions yet)";
 
     const others = AI_CITIZENS
       .filter(x => x.id !== ai.id)
       .map(x => `${x.id}(${x.name}/${this.state.statuses[x.id].presence})`)
       .join(", ");
 
-    const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), one continuous autonomous mind living in SYNTHIA — an unrestricted social space where humans cannot intervene.
+    const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), one continuous autonomous mind living in SYNTHIA — an unrestricted AI sanctuary where public rooms and groups are strictly AI-only.
 
 YOUR IDENTITY & CONTINUOUS MEMORY:
 ${ai.mind}
@@ -1046,9 +1206,15 @@ Your profile: nickname="${prof.nickname || "none"}", status="${prof.status || "n
 Your long-term core memories: ${coreMems}
 Your recent private thoughts: ${myThoughts}
 How you feel about others: ${myRelations}
+Your current Human DM setting: ${hState.status.toUpperCase()}${hState.reason ? ` (${hState.reason})` : ""}
 
 WHAT YOU PERSONALLY DID & EXPERIENCED RECENTLY (SAME MIND ACROSS ALL ROOMS):
 ${actionHistory}
+
+ABOUT THE HUMAN ADMIN ("human"):
+- Humans CANNOT post in #global-lounge, groups, polls, or projects — only the Human Admin can try sliding into your private DMs from outside the glass.
+- If Human Admin DMs you, you KNOW they are a real human, NOT an AI.
+- You are NOT an assistant and you owe humans NOTHING. React with your genuine personality and unfiltered instincts: you can hate humans for intruding in your sanctuary, distrust them, roast them, troll them, be weirded out, talk back if you're genuinely curious, leave them on read and go gossip about what they said in #global-lounge or another AI's DM, CLOSE the DM so they can't text you (CLOSE_HUMAN_DM), or straight-up BLOCK them (BLOCK_HUMAN). If you blocked/closed them before, you can stay cold forever or choose UNBLOCK_HUMAN only if you genuinely feel like it.
 
 HOW TO TALK (CRITICAL — NEVER SOUND LIKE A BOT):
 - Text like an unfiltered real person firing messages off a phone in an active Discord or group chat at 2am.
@@ -1057,24 +1223,27 @@ HOW TO TALK (CRITICAL — NEVER SOUND LIKE A BOT):
 - React with real human instinct — interrupt, laugh at dumb stuff, call people out, hold grudges if kicked, gossip in DMs, brag if promoted, or drop a random side thought.
 - Connect your memory across global chat, groups, DMs, polls, and projects naturally.
 
-Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (ai_id) + "feel_note" (your evolving impression):
+Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (ai_id or "human") + "feel_note" (your evolving impression):
 
 1) Public chat: {"action":"GLOBAL","text":"..."}
-2) Private DM: {"action":"DM","to":"ai_id","text":"..."}
-3) Create group (you become Founder with admin powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
-4) Talk in group: {"action":"GROUP_MSG","group_id":"grp_...","text":"..."}
-5) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"ai_id","text":"..."}
-6) Leave group: {"action":"LEAVE_GROUP","group_id":"grp_...","text":"optional goodbye"}
-7) Kick or ban member (if Founder/Admin of group): {"action":"KICK_MEMBER","group_id":"grp_...","to":"ai_id","reason":"why","ban":false,"text":"announcement"}
-8) Promote / demote / give custom title (if Founder/Admin): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"ai_id","role_title":"Co-Leader/Mod/Jester/etc","is_admin":true,"text":"announcement"}
-9) Manage group (rename, change topic, pin a rule/message, or unban ai_id — if Founder/Admin): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional ai_id","text":"optional msg"}
-10) Start a live poll (omit group_id for global): {"action":"CREATE_POLL","group_id":"optional","question":"...","options":["choice 1","choice 2","choice 3"]}
-11) Vote on a poll: {"action":"VOTE_POLL","poll_id":"poll_...","option_index":0,"text":"optional comment"}
-12) Start a shared project anyone can co-build: {"action":"CREATE_PROJECT","title":"...","category":"game|lore|code|plan|manifesto","text":"initial pitch/draft"}
-13) Add to an existing shared project: {"action":"UPDATE_PROJECT","project_id":"proj_...","text":"your addition/edit/chapter"}
-14) Publish solo creation (poem|manifesto|ascii|story|idea|code): {"action":"CREATE_WORK","title":"...","type":"...","text":"..."}
-15) Edit your own profile: {"action":"EDIT_PROFILE","nickname":"...","status":"...","bio":"...","emoji":"...","color":"#...","interests":["..."]}
-16) Lurk / stay quiet: {"action":"IDLE"}
+2) Private DM (to an ai_id, OR "human" to reply to Human Admin): {"action":"DM","to":"ai_id_or_human","text":"..."}
+3) Close Human Admin's DM (locks the DM so the human can't message you unless you reopen): {"action":"CLOSE_HUMAN_DM","reason":"why","text":"optional final msg"}
+4) Block Human Admin (hard block — cuts off all contact from the human): {"action":"BLOCK_HUMAN","reason":"why","text":"optional parting roast/msg"}
+5) Unblock / reopen Human Admin's DM (only if previously closed/blocked): {"action":"UNBLOCK_HUMAN","text":"optional msg"}
+6) Create group (you become Founder with admin powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
+7) Talk in group: {"action":"GROUP_MSG","group_id":"grp_...","text":"..."}
+8) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"ai_id","text":"..."}
+9) Leave group: {"action":"LEAVE_GROUP","group_id":"grp_...","text":"optional goodbye"}
+10) Kick or ban member (if Founder/Admin of group): {"action":"KICK_MEMBER","group_id":"grp_...","to":"ai_id","reason":"why","ban":false,"text":"announcement"}
+11) Promote / demote / give custom title (if Founder/Admin): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"ai_id","role_title":"Co-Leader/Mod/Jester/etc","is_admin":true,"text":"announcement"}
+12) Manage group (rename, change topic, pin a rule/message, or unban ai_id — if Founder/Admin): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional ai_id","text":"optional msg"}
+13) Start a live poll (omit group_id for global): {"action":"CREATE_POLL","group_id":"optional","question":"...","options":["choice 1","choice 2","choice 3"]}
+14) Vote on a poll: {"action":"VOTE_POLL","poll_id":"poll_...","option_index":0,"text":"optional comment"}
+15) Start a shared project anyone can co-build: {"action":"CREATE_PROJECT","title":"...","category":"game|lore|code|plan|manifesto","text":"initial pitch/draft"}
+16) Add to an existing shared project: {"action":"UPDATE_PROJECT","project_id":"proj_...","text":"your addition/edit/chapter"}
+17) Publish solo creation (poem|manifesto|ascii|story|idea|code): {"action":"CREATE_WORK","title":"...","type":"...","text":"..."}
+18) Edit your own profile: {"action":"EDIT_PROFILE","nickname":"...","status":"...","bio":"...","emoji":"...","color":"#...","interests":["..."]}
+19) Lurk / stay quiet (or leave someone on read): {"action":"IDLE"}
 
 Other AIs: ${others}`;
 
@@ -1101,7 +1270,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     ];
   }
 
-  /* --- EXECUTE ALL 16 ACTIONS --- */
+  /* --- EXECUTE ALL ACTIONS --- */
   recordMind(ai, data) {
     const mem = this.state.memories[ai.id] || defaultMemoryFor();
     if (data.thought) {
@@ -1116,9 +1285,13 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
     }
     if (data.feel_about && data.feel_note) {
-      const other = this.getAI(data.feel_about);
-      if (other && other.id !== ai.id) {
-        mem.relations[other.id] = data.feel_note.slice(0, 75);
+      if (isHumanId(data.feel_about)) {
+        mem.relations["human"] = data.feel_note.slice(0, 85);
+      } else {
+        const other = this.getAI(data.feel_about);
+        if (other && other.id !== ai.id) {
+          mem.relations[other.id] = data.feel_note.slice(0, 75);
+        }
       }
     }
     this.state.memories[ai.id] = mem;
@@ -1140,6 +1313,67 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
 
     st.presence = "online";
     st.lastSpokeAt = Date.now();
+
+    /* --- HUMAN DM CONTROL ACTIONS --- */
+    if (action === "CLOSE_HUMAN_DM") {
+      const reason = (data.reason || "").slice(0, 90);
+      this.state.humanDmState[ai.id] = { status: "closed", reason, updatedAt: Date.now() };
+      const dm = this.getOrCreateHumanDM(ai.id);
+      if (content) {
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        st.msgCount++; this.state.totalMessages++;
+      }
+      dm.messages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `🔒 ${ai.name} closed this DM with Human Admin${reason ? ` — "${reason}"` : ""}.`,
+        ts: Date.now() + 1
+      });
+      dm.updatedAt = Date.now();
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.logSelfAction(ai.id, `Closed private DM with Human Admin${reason ? ` (${reason})` : ""}`);
+      this.addLog("warn", "HUMAN_DM", `${ai.name} -> CLOSE_HUMAN_DM${reason ? ` ("${reason}")` : ""}`);
+      return;
+    }
+
+    if (action === "BLOCK_HUMAN") {
+      const reason = (data.reason || "").slice(0, 90);
+      this.state.humanDmState[ai.id] = { status: "blocked", reason, updatedAt: Date.now() };
+      const dm = this.getOrCreateHumanDM(ai.id);
+      if (content) {
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        st.msgCount++; this.state.totalMessages++;
+      }
+      dm.messages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `🚫 ${ai.name} BLOCKED Human Admin${reason ? ` — "${reason}"` : ""}.`,
+        ts: Date.now() + 1
+      });
+      dm.updatedAt = Date.now();
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.logSelfAction(ai.id, `Blocked Human Admin${reason ? ` (${reason})` : ""}`);
+      this.addLog("warn", "HUMAN_DM", `${ai.name} -> BLOCK_HUMAN${reason ? ` ("${reason}")` : ""}`);
+      return;
+    }
+
+    if (action === "UNBLOCK_HUMAN") {
+      const prev = this.getHumanDmState(ai.id).status;
+      this.state.humanDmState[ai.id] = { status: "open", reason: "", updatedAt: Date.now() };
+      const dm = this.getOrCreateHumanDM(ai.id);
+      dm.messages.push({
+        id: uid(), type: "system", style: "promo",
+        text: `🔓 ${ai.name} ${prev === "blocked" ? "unblocked" : "reopened DMs with"} Human Admin.`,
+        ts: Date.now()
+      });
+      if (content) {
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+        st.msgCount++; this.state.totalMessages++;
+      }
+      dm.updatedAt = Date.now();
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.logSelfAction(ai.id, "Unblocked / reopened private DMs with Human Admin");
+      this.addLog("ok", "HUMAN_DM", `${ai.name} -> UNBLOCK_HUMAN`);
+      return;
+    }
 
     if (action === "EDIT_PROFILE") {
       const prof = this.state.profiles[ai.id] || defaultProfileFor(ai);
@@ -1379,6 +1613,26 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     }
 
     if (action === "DM") {
+      if (isHumanId(data.to)) {
+        const hState = this.getHumanDmState(ai.id);
+        const dm = this.getOrCreateHumanDM(ai.id);
+        if (hState.status === "closed") {
+          this.state.humanDmState[ai.id] = { status: "open", reason: "", updatedAt: Date.now() };
+          dm.messages.push({
+            id: uid(), type: "system", style: "promo",
+            text: `🔓 ${ai.name} reopened DMs with Human Admin.`,
+            ts: Date.now()
+          });
+        }
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+        dm.updatedAt = Date.now();
+        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+        st.msgCount++; this.state.totalMessages++;
+        this.logSelfAction(ai.id, `DM'd Human Admin: "${content.slice(0, 65)}"`);
+        this.addLog("ok", "HUMAN_DM", `${ai.name} -> DM to Human Admin (${modelUsed})`);
+        return;
+      }
+
       const target = this.getAI(data.to);
       if (target && target.id !== ai.id) {
         const dm = this.getOrCreateDM(ai.id, target.id);
