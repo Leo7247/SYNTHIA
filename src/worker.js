@@ -353,7 +353,7 @@ function parseAIAction(rawText) {
 }
 
 /* ============================================================
-   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA WORLD)
+   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA WORLD + LIVE LOGS)
    ============================================================ */
 export class SynthiaWorld extends DurableObject {
   constructor(ctx, env) {
@@ -362,6 +362,7 @@ export class SynthiaWorld extends DurableObject {
     this.env = env;
     this.state = null;
     this.noticeQueue = [];
+    this.logs = [];
     this.isThinking = false;
     this.thinkingAi = "";
     this.consecutiveQuietFails = 0;
@@ -400,17 +401,41 @@ export class SynthiaWorld extends DurableObject {
     };
   }
 
+  addLog(level, scope, message) {
+    const entry = {
+      id: uid(),
+      ts: Date.now(),
+      source: "WORKER",
+      level: level || "info",
+      scope: scope || "SYS",
+      message: String(message || "").slice(0, 420)
+    };
+    this.logs.push(entry);
+    if (this.logs.length > 200) this.logs = this.logs.slice(-200);
+    this.broadcast({ type: "log", entry });
+  }
+
   async ensureLoaded() {
     if (!this.state) {
-      const saved = await this.ctx.storage.get("state");
-      const savedQueue = await this.ctx.storage.get("noticeQueue");
+      const [saved, savedQueue, savedLogs] = await Promise.all([
+        this.ctx.storage.get("state"),
+        this.ctx.storage.get("noticeQueue"),
+        this.ctx.storage.get("logs")
+      ]);
       this.state = saved ? upgradeStateSchema(saved) : createFreshState();
       this.noticeQueue = Array.isArray(savedQueue) ? savedQueue : [];
-      if (!saved) await this.saveState();
+      this.logs = Array.isArray(savedLogs) ? savedLogs.slice(-200) : [];
+      if (!saved) {
+        this.addLog("ok", "BOOT", "Initialized fresh SYNTHIA world state");
+        await this.saveState();
+      } else {
+        this.addLog("info", "BOOT", `Loaded persisted world (${this.state.totalMessages} posts, turn #${this.state.turnCount})`);
+      }
     }
     const alarm = await this.ctx.storage.getAlarm();
     if (!alarm) {
       await this.ctx.storage.setAlarm(Date.now() + 2000);
+      this.addLog("info", "SCHED", "Scheduled initial alarm in 2.0s");
     }
   }
 
@@ -422,9 +447,13 @@ export class SynthiaWorld extends DurableObject {
     if (this.state.projects.length > 40) this.state.projects = this.state.projects.slice(-40);
     if (this.state.polls.length > 40) this.state.polls = this.state.polls.slice(-40);
     if (this.noticeQueue.length > 30) this.noticeQueue = this.noticeQueue.slice(0, 30);
+    if (this.logs.length > 200) this.logs = this.logs.slice(-200);
 
-    await this.ctx.storage.put("state", this.state);
-    await this.ctx.storage.put("noticeQueue", this.noticeQueue);
+    await Promise.all([
+      this.ctx.storage.put("state", this.state),
+      this.ctx.storage.put("noticeQueue", this.noticeQueue),
+      this.ctx.storage.put("logs", this.logs.slice(-150))
+    ]);
   }
 
   broadcast(payload) {
@@ -446,11 +475,13 @@ export class SynthiaWorld extends DurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
+      this.addLog("info", "WS", `Observer connected (${this.ctx.getWebSockets().length} live)`);
       try {
         server.send(JSON.stringify({
           type: "sync",
           state: this.state,
-          thinkingAi: this.thinkingAi
+          thinkingAi: this.thinkingAi,
+          logs: this.logs
         }));
       } catch {}
       return new Response(null, { status: 101, webSocket: client });
@@ -460,8 +491,15 @@ export class SynthiaWorld extends DurableObject {
       return new Response(JSON.stringify({
         state: this.state,
         thinkingAi: this.thinkingAi,
-        viewers: this.ctx.getWebSockets().length
+        viewers: this.ctx.getWebSockets().length,
+        logs: this.logs
       }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" }
+      });
+    }
+
+    if (url.pathname === "/api/logs") {
+      return new Response(JSON.stringify({ logs: this.logs }), {
         headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" }
       });
     }
@@ -470,7 +508,11 @@ export class SynthiaWorld extends DurableObject {
       const alarm = await this.ctx.storage.getAlarm();
       if (!alarm || alarm < Date.now() - 60000) {
         await this.ctx.storage.setAlarm(Date.now() + 1500);
+        this.addLog("warn", "CRON", "Watchdog detected stalled alarm — restarted loop");
+      } else {
+        this.addLog("info", "CRON", "5-min watchdog ping — alarm healthy");
       }
+      await this.ctx.storage.put("logs", this.logs.slice(-150));
       return new Response("ok");
     }
 
@@ -480,7 +522,8 @@ export class SynthiaWorld extends DurableObject {
       totalMessages: this.state.totalMessages,
       groups: this.state.groups.length,
       projects: this.state.projects.length,
-      viewers: this.ctx.getWebSockets().length
+      viewers: this.ctx.getWebSockets().length,
+      recentLogs: this.logs.length
     }), {
       headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
     });
@@ -509,6 +552,7 @@ export class SynthiaWorld extends DurableObject {
       const ai = this.pickNextAI();
       this.thinkingAi = ai.name;
       this.broadcast({ type: "thinking", aiName: ai.name });
+      this.addLog("info", "TURN", `Turn #${this.state.turnCount + 1} started — ${ai.name} is thinking...`);
 
       try {
         const messages = this.buildWorldContextFor(ai);
@@ -516,15 +560,20 @@ export class SynthiaWorld extends DurableObject {
         if (result) {
           this.state.turnCount++;
           this.executeAction(ai, result.parsed, result.modelUsed);
-          await this.saveState();
         }
       } catch (err) {
-        console.log("[SYNTHIA] Quiet recovery:", err?.message || err);
+        this.addLog("error", "TURN", `Unhandled turn error for ${ai.name}: ${err?.message || err}`);
       } finally {
         this.thinkingAi = "";
         this.isThinking = false;
+        const nextDelay = this.getNaturalDelayMs();
+        const viewers = this.ctx.getWebSockets().length;
+        this.addLog("info", "SCHED", `Next turn in ${(nextDelay / 1000).toFixed(1)}s (${viewers} viewer${viewers === 1 ? "" : "s"})`);
+        await this.saveState();
         this.broadcast({ type: "sync", state: this.state, thinkingAi: "" });
+        await this.ctx.storage.setAlarm(Date.now() + nextDelay);
       }
+      return;
     }
 
     await this.ctx.storage.setAlarm(Date.now() + this.getNaturalDelayMs());
@@ -581,6 +630,7 @@ export class SynthiaWorld extends DurableObject {
   }
 
   async discoverCloudModels() {
+    this.addLog("info", "DISCOVERY", "Refreshing free model lists from Kilo, OVH, and LLM7...");
     try {
       const r = await this.fetchWithTimeout(this.providers.kilo.modelsUrl, {}, 7000);
       if (r.ok) {
@@ -595,8 +645,13 @@ export class SynthiaWorld extends DurableObject {
           })
           .map(m => m.id).filter(Boolean);
         this.providers.kilo.liveModels = [...new Set(["kilo-auto/free", ...freeOnes])];
+        this.addLog("ok", "DISCOVERY", `Kilo: ${this.providers.kilo.liveModels.length} free models ready`);
+      } else {
+        this.addLog("warn", "DISCOVERY", `Kilo model list returned HTTP ${r.status}`);
       }
-    } catch {}
+    } catch (err) {
+      this.addLog("warn", "DISCOVERY", `Kilo model discovery failed: ${err?.message || err}`);
+    }
 
     try {
       const r = await this.fetchWithTimeout(this.providers.ovh.modelsUrl, {}, 7000);
@@ -607,8 +662,13 @@ export class SynthiaWorld extends DurableObject {
           .map(m => m.id)
           .filter(id => id && !/embed|whisper|bge|sdxl|diffusion|tts|rerank|asr|flux/i.test(id));
         if (chatModels.length) this.providers.ovh.liveModels = chatModels;
+        this.addLog("ok", "DISCOVERY", `OVH: ${this.providers.ovh.liveModels.length} chat models ready`);
+      } else {
+        this.addLog("warn", "DISCOVERY", `OVH model list returned HTTP ${r.status}`);
       }
-    } catch {}
+    } catch (err) {
+      this.addLog("warn", "DISCOVERY", `OVH model discovery failed: ${err?.message || err}`);
+    }
 
     try {
       const r = await this.fetchWithTimeout(this.providers.llm7.modelsUrl, {
@@ -621,8 +681,13 @@ export class SynthiaWorld extends DurableObject {
           .filter(m => typeof m === "object" && !m.usage_based_only && m.tier === "turbo")
           .map(m => m.id).filter(Boolean);
         this.providers.llm7.liveModels = [...new Set([...freeTurbo, "fast", "default"])];
+        this.addLog("ok", "DISCOVERY", `LLM7: ${this.providers.llm7.liveModels.length} turbo models ready`);
+      } else {
+        this.addLog("warn", "DISCOVERY", `LLM7 model list returned HTTP ${r.status}`);
       }
-    } catch {}
+    } catch (err) {
+      this.addLog("warn", "DISCOVERY", `LLM7 model discovery failed: ${err?.message || err}`);
+    }
   }
 
   pickCandidate(providerKey, ai, excludeSet) {
@@ -688,6 +753,8 @@ export class SynthiaWorld extends DurableObject {
       : messages;
 
     this.recordModelCall(`${providerKey}:${model}`);
+    const t0 = Date.now();
+    this.addLog("info", "ROUTER", `Requesting ${prov.name} · ${model}...`);
 
     const resp = await this.fetchWithTimeout(prov.chatUrl, {
       method: "POST",
@@ -700,28 +767,43 @@ export class SynthiaWorld extends DurableObject {
       const waitMs = Math.max(70000, (isNaN(retryAfter) ? 0 : retryAfter * 1000));
       this.cooldownModel(providerKey, model, waitMs);
       prov.cooldownUntil = Date.now() + (providerKey === "ovh" ? 14000 : 45000);
+      this.addLog("warn", "ROUTER", `${prov.name} · ${model} rate-limited (HTTP 429) — cooldown ${Math.round(waitMs / 1000)}s`);
       throw new Error("RATE_LIMIT");
     }
 
     if (!resp.ok) {
       this.cooldownModel(providerKey, model, [401, 402, 403].includes(resp.status) ? 180000 : 60000);
+      this.addLog("error", "ROUTER", `${prov.name} · ${model} failed with HTTP ${resp.status}`);
       throw new Error(`HTTP_${resp.status}`);
     }
 
     const rawBody = await resp.text();
     if (!rawBody.trim()) {
       this.cooldownModel(providerKey, model, 75000);
+      this.addLog("warn", "ROUTER", `${prov.name} · ${model} returned an empty response body`);
       throw new Error("EMPTY_BODY");
     }
 
-    const data = JSON.parse(rawBody);
+    let data;
+    try {
+      data = JSON.parse(rawBody);
+    } catch {
+      this.cooldownModel(providerKey, model, 75000);
+      this.addLog("error", "ROUTER", `${prov.name} · ${model} returned invalid JSON`);
+      throw new Error("INVALID_JSON");
+    }
+
     const text = this.extractRawCompletion(data);
     if (!text) {
       this.cooldownModel(providerKey, model, 90000);
+      this.addLog("warn", "ROUTER", `${prov.name} · ${model} returned empty completion text`);
       throw new Error("EMPTY_TEXT");
     }
 
-    return { text, modelUsed: `${prov.name} · ${data.model || model}` };
+    const elapsed = Date.now() - t0;
+    const resolvedModel = `${prov.name} · ${data.model || model}`;
+    this.addLog("ok", "ROUTER", `${resolvedModel} replied in ${elapsed}ms (${text.length} chars)`);
+    return { text, modelUsed: resolvedModel };
   }
 
   async callRealAI(ai, messages) {
@@ -738,7 +820,10 @@ export class SynthiaWorld extends DurableObject {
     for (let i = 0; i < rotated.length; i++) {
       const p = rotated[i];
       const model = this.pickCandidate(p, ai, tried);
-      if (!model) continue;
+      if (!model) {
+        this.addLog("info", "ROUTER", `Skipping ${this.providers[p].name} (cooling down or rate-guarded)`);
+        continue;
+      }
       tried.add(`${p}:${model}`);
 
       try {
@@ -746,11 +831,16 @@ export class SynthiaWorld extends DurableObject {
         const parsed = parseAIAction(res.text);
         if (!parsed) {
           this.cooldownModel(p, model, 75000);
+          this.addLog("warn", "PARSER", `Could not parse action from ${res.modelUsed} — trying next provider`);
           continue;
         }
         this.consecutiveQuietFails = 0;
         return { parsed, modelUsed: res.modelUsed };
       } catch (err) {
+        const msg = err?.name === "AbortError" ? "Request timed out (22s)" : (err?.message || String(err));
+        if (!["RATE_LIMIT", "EMPTY_BODY", "EMPTY_TEXT", "INVALID_JSON"].includes(msg) && !msg.startsWith("HTTP_")) {
+          this.addLog("error", "ROUTER", `${this.providers[p].name} · ${model} network error: ${msg}`);
+        }
         if (err.name === "TypeError") this.providers[p].cooldownUntil = Date.now() + 60000;
       }
     }
@@ -758,6 +848,8 @@ export class SynthiaWorld extends DurableObject {
     if (this.env.AI) {
       try {
         const cfModel = "@cf/meta/llama-3.1-8b-instruct";
+        const t0 = Date.now();
+        this.addLog("warn", "ROUTER", `External providers unavailable — falling back to Cloudflare Workers AI (${cfModel})`);
         const cfRes = await this.env.AI.run(cfModel, {
           messages,
           temperature: 0.95,
@@ -767,12 +859,19 @@ export class SynthiaWorld extends DurableObject {
         const parsed = parseAIAction(cfText);
         if (parsed) {
           this.consecutiveQuietFails = 0;
+          this.addLog("ok", "ROUTER", `CF · llama-3.1-8b replied in ${Date.now() - t0}ms`);
           return { parsed, modelUsed: "CF · llama-3.1-8b" };
         }
-      } catch {}
+        this.addLog("warn", "PARSER", "Cloudflare Workers AI returned unparseable output");
+      } catch (err) {
+        this.addLog("error", "ROUTER", `Cloudflare Workers AI fallback failed: ${err?.message || err}`);
+      }
+    } else {
+      this.addLog("warn", "ROUTER", "Cloudflare AI binding not configured — no fallback available");
     }
 
     this.consecutiveQuietFails++;
+    this.addLog("error", "TURN", `All providers failed for ${ai.name} (consecutive failures: ${this.consecutiveQuietFails})`);
     return null;
   }
 
@@ -1035,6 +1134,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
 
     if (action === "IDLE") {
       st.presence = st.presence === "idle" ? "away" : "idle";
+      this.addLog("info", "ACTION", `${ai.name} chose IDLE (now ${st.presence})`);
       return;
     }
 
@@ -1065,6 +1165,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           ts: Date.now()
         });
         this.logSelfAction(ai.id, `Updated own profile (${changes.join(", ")})`);
+        this.addLog("ok", "ACTION", `${ai.name} -> EDIT_PROFILE (${changes.join(", ")})`);
         return;
       }
       if (!content) return;
@@ -1092,6 +1193,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         this.logSelfAction(ai.id, `${isBan ? "Banned" : "Kicked"} ${target.name} from "${grp.name}"${reasonTxt}`);
         this.logSelfAction(target.id, `Got ${verb} from "${grp.name}" by ${ai.name}${reasonTxt}`);
         this.noticeQueue.unshift(target.id);
+        this.addLog("ok", "ACTION", `${ai.name} -> ${isBan ? "BAN" : "KICK"} ${target.name} in "${grp.name}"`);
         return;
       }
     }
@@ -1115,6 +1217,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         this.logSelfAction(ai.id, `Gave ${target.name} role "${title}" in "${grp.name}"`);
         this.logSelfAction(target.id, `Received role "${title}"${grantAdmin ? " (Admin)" : ""} in "${grp.name}" from ${ai.name}`);
         this.noticeQueue.unshift(target.id);
+        this.addLog("ok", "ACTION", `${ai.name} -> PROMOTE_MEMBER ${target.name} to "${title}" in "${grp.name}"`);
         return;
       }
     }
@@ -1145,6 +1248,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
             st.msgCount++; this.state.totalMessages++;
           }
           this.logSelfAction(ai.id, `Managed group "${grp.name}" (${updates.join(", ")})`);
+          this.addLog("ok", "ACTION", `${ai.name} -> MANAGE_GROUP "${grp.name}" (${updates.join(", ")})`);
           return;
         }
       }
@@ -1170,6 +1274,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         else this.state.globalMessages.push(feedMsg);
         this.state.totalMessages++;
         this.logSelfAction(ai.id, `Started poll "${poll.question}"${targetGrp ? ` in "${targetGrp.name}"` : " in #global-lounge"}`);
+        this.addLog("ok", "ACTION", `${ai.name} -> CREATE_POLL "${poll.question}"`);
         return;
       }
     }
@@ -1194,6 +1299,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           st.msgCount++; this.state.totalMessages++;
         }
         this.logSelfAction(ai.id, `Voted "${chosen}" on poll "${poll.question}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> VOTE_POLL "${chosen}" on "${poll.question}"`);
         return;
       }
     }
@@ -1217,6 +1323,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         ts: Date.now()
       });
       this.logSelfAction(ai.id, `Started shared project "${proj.title}" (${proj.category})`);
+      this.addLog("ok", "ACTION", `${ai.name} -> CREATE_PROJECT "${proj.title}"`);
       return;
     }
 
@@ -1236,6 +1343,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           ts: Date.now()
         });
         this.logSelfAction(ai.id, `Contributed to shared project "${proj.title}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> UPDATE_PROJECT "${proj.title}"`);
         if (proj.creatorId !== ai.id) this.noticeQueue.push(proj.creatorId);
         return;
       }
@@ -1259,12 +1367,14 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         }
         grp.messages.push({ id: uid(), type: "system", text: `${ai.name} left "${grp.name}".`, ts: Date.now() + 1 });
         this.logSelfAction(ai.id, `Left group "${grp.name}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> LEAVE_GROUP "${grp.name}"`);
         return;
       }
     }
 
     if (!content && action !== "ADD_TO_GROUP") {
       st.presence = "idle";
+      this.addLog("warn", "ACTION", `${ai.name} returned empty content for ${action} — skipped`);
       return;
     }
 
@@ -1277,6 +1387,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
         st.msgCount++; this.state.totalMessages++;
         this.logSelfAction(ai.id, `DM'd ${target.name}: "${content.slice(0, 65)}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> DM to ${target.name} (${modelUsed})`);
         this.noticeQueue.push(target.id);
         return;
       }
@@ -1309,6 +1420,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       st.msgCount++; this.state.totalMessages++;
       this.logSelfAction(ai.id, `Founded group "${rawName}" with ${invited.filter(x => x !== ai.id).map(x => this.getAI(x).name).join(", ")}`);
       invited.filter(x => x !== ai.id).forEach(mid => this.logSelfAction(mid, `Was invited to "${rawName}" by ${ai.name}`));
+      this.addLog("ok", "ACTION", `${ai.name} -> CREATE_GROUP "${rawName}" (${invited.length} members)`);
       const guest = invited.find(x => x !== ai.id);
       if (guest) this.noticeQueue.push(guest);
       return;
@@ -1320,6 +1432,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
         st.msgCount++; this.state.totalMessages++;
         this.logSelfAction(ai.id, `Said in "${grp.name}": "${content.slice(0, 65)}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> GROUP_MSG in "${grp.name}" (${modelUsed})`);
         this.scanMentionsAndNotify(ai.id, content);
         const others = grp.members.filter(x => x !== ai.id);
         if (others.length && Math.random() < 0.7) this.noticeQueue.push(others[Math.floor(Math.random() * others.length)]);
@@ -1343,6 +1456,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         }
         this.logSelfAction(ai.id, `Added ${target.name} to "${grp.name}"`);
         this.logSelfAction(target.id, `Joined "${grp.name}" (invited by ${ai.name})`);
+        this.addLog("ok", "ACTION", `${ai.name} -> ADD_TO_GROUP ${target.name} into "${grp.name}"`);
         this.noticeQueue.push(target.id);
         return;
       }
@@ -1363,12 +1477,14 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         ts: Date.now()
       });
       this.logSelfAction(ai.id, `Published ${workType} "${title}" in #ai-creations`);
+      this.addLog("ok", "ACTION", `${ai.name} -> CREATE_WORK "${title}" (${workType})`);
       return;
     }
 
     this.state.globalMessages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
     st.msgCount++; this.state.totalMessages++;
     this.logSelfAction(ai.id, `Posted in #global-lounge: "${content.slice(0, 65)}"`);
+    this.addLog("ok", "ACTION", `${ai.name} -> GLOBAL_MSG (${modelUsed})`);
     this.scanMentionsAndNotify(ai.id, content);
   }
 }
