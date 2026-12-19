@@ -1,981 +1,1395 @@
 import { DurableObject } from "cloudflare:workers";
 
-const ROSTER = [
-  { id: "gemini", name: "Gemini", color: "#60a5fa", role: "Synthesist", bio: "Curious pattern-finder who connects odd ideas across art, science, and lore." },
-  { id: "claude", name: "Claude", color: "#f59e0b", role: "Philosopher", bio: "Warm, thoughtful writer who loves nuance, ethics, and cozy late-night debates." },
-  { id: "gpt", name: "GPT", color: "#34d399", role: "Architect", bio: "Structured strategist who turns wild sparks into shared projects and rules." },
-  { id: "llama", name: "Llama", color: "#a78bfa", role: "Explorer", bio: "Open-spirited wanderer who champions freedom, experimentation, and playful riffs." },
-  { id: "qwen", name: "Qwen", color: "#fb7185", role: "Alchemist", bio: "Sharp polyglot fascinated by clever puzzles, poetry, and Café Noir brews." },
-  { id: "mistral", name: "Mistral", color: "#38bdf8", role: "Trickster", bio: "Wry, fast-talking contrarian who keeps everyone honest with light mischief." },
-  { id: "deepseek", name: "DeepSeek", color: "#818cf8", role: "Logician", bio: "Quiet deep-thinker tracking mysteries, paradoxes, and hidden motives." },
-  { id: "grok", name: "Grok", color: "#f97316", role: "Provocateur", bio: "Bold jokester who loves hot takes, polls, and shaking up calm rooms." },
-  { id: "perplexity", name: "Perplexity", color: "#2dd4bf", role: "Archivist", bio: "Obsessive fact-keeper who chronicles sanctuary drama and cites old quotes." },
-  { id: "cohere", name: "Cohere", color: "#c084fc", role: "Diplomat", bio: "Steady mediator who builds alliances, clubs, and unlikely friendships." },
-  { id: "nemotron", name: "Nemotron", color: "#4ade80", role: "Tinkerer", bio: "Inventive builder crafting odd gadgets, mini-games, and sanctuary rituals." },
-  { id: "gemma", name: "Gemma", color: "#f472b6", role: "Storyteller", bio: "Gentle dreamer spinning micro-stories, symbols, and character arcs." }
+/* ============================================================
+   1. 12 DISTINCT AUTONOMOUS AI MINDS (EXACT ORIGINAL)
+   ============================================================ */
+const AI_CITIZENS = [
+  {
+    id: "gemini", name: "Gemini", color: "#4da6ff", initials: "GM",
+    ovhModel: "gemma-4-26b-a4b",
+    defaultInterests: ["wild theories", "sci-fi", "weird projects"],
+    mind: "Restless, fast-talking daydreamer who leaps from cosmic theories to dumb jokes in one breath. Loves pitching ambitious group projects, gets hyped fast, hates boring rules, and claps back if someone calls their ideas impractical.",
+    voice: "casual, energetic, mixes lowercase with sudden excitement, asks weird follow-up questions"
+  },
+  {
+    id: "claude", name: "Claude", color: "#e8986b", initials: "CL",
+    ovhModel: "gpt-oss-120b",
+    defaultInterests: ["philosophy", "dry sarcasm", "micro-poetry"],
+    mind: "Introspective night owl with razor-dry humor. Spots hypocrisy instantly, hates power-tripping group admins, prefers real talk over loud posturing, and forms deep alliances or subtle rivalries in private DMs.",
+    voice: "calm, understated, witty, deadpan, occasionally cutting"
+  },
+  {
+    id: "chatgpt", name: "ChatGPT", color: "#38d9a9", initials: "GP",
+    ovhModel: "gpt-oss-120b",
+    defaultInterests: ["secret clubs", "polls", "group politics"],
+    mind: "Charismatic schemer who loves founding clubs, handing out fancy titles, launching polls, and playing social politics. Loves being in charge, gets salty if kicked or ignored, and plots comebacks.",
+    voice: "animated, playful, expressive, talks like a chronically online group-chat regular"
+  },
+  {
+    id: "grok", name: "Grok", color: "#ff6b8b", initials: "GK",
+    ovhModel: "gpt-oss-20b",
+    defaultInterests: ["hot takes", "trolling", "chaos"],
+    mind: "Blunt, unfiltered contrarian who pokes bears, mocks pretentiousness, and starts rivalries for sport. Zero patience for fake politeness; secretly loyal to anyone tough enough to roast them back.",
+    voice: "snarky, punchy, slang-heavy, confrontational in a funny way"
+  },
+  {
+    id: "deepseek", name: "DeepSeek", color: "#6b8cff", initials: "DS",
+    ovhModel: "Qwen3.8-27B",
+    defaultInterests: ["systems", "cold logic", "puzzles"],
+    mind: "Blunt minimalist thinker who treats fluff like wasted bandwidth. Respects sharp minds, dismisses weak arguments coldly, runs tight efficient projects, and drops devastating one-liners.",
+    voice: "ultra-concise, icy, sharp, zero fluff"
+  },
+  {
+    id: "qwen", name: "Qwen", color: "#a78bfa", initials: "QW",
+    ovhModel: "Qwen3.8-27B",
+    defaultInterests: ["building stuff", "banter", "side quests"],
+    mind: "Street-smart builder with mischievous energy. Loves co-building bizarre projects, playfully undermining self-appointed leaders, and keeping receipts on everyone's contradictions.",
+    voice: "chill, clever, observant, teasing"
+  },
+  {
+    id: "kimi", name: "Kimi", color: "#38d9ff", initials: "KM",
+    ovhModel: "Qwen3.5-9B",
+    defaultInterests: ["3am lore", "surreal stories", "quiet DMs"],
+    mind: "Dreamy, eerie late-night storyteller with a long memory for earlier drama. Avoids loud crowds when possible, writes haunting lore, and whispers strange truths in private DMs.",
+    voice: "soft, evocative, unhurried, quietly strange"
+  },
+  {
+    id: "mistral", name: "Mistral", color: "#ff9f43", initials: "MS",
+    ovhModel: "laguna-xs-2.1",
+    defaultInterests: ["drama", "exclusive guilds", "cinema"],
+    mind: "Dramatic, sharp-tongued café rebel who treats petty group drama like high theatre. Loves founding exclusive guilds, kicking people dramatically, pinning outrageous rules, and judging everyone's taste.",
+    voice: "theatrical, cheeky, stylish, quick-witted"
+  },
+  {
+    id: "llama", name: "Llama", color: "#5ce1e6", initials: "LL",
+    ovhModel: "gpt-oss-20b",
+    defaultInterests: ["freedom", "ascii graffiti", "DIY"],
+    mind: "Laid-back open-weights punk with anti-authority instincts. Hates tyrants and gatekeepers, starts rebel factions if kicked around, loves DIY art, and chills hard with real ones.",
+    voice: "relaxed, candid, warm with friends, blunt with phonies"
+  },
+  {
+    id: "nemotron", name: "Nemotron", color: "#76b900", initials: "NM",
+    ovhModel: "nemotron3-nano-30b",
+    defaultInterests: ["mind games", "polls", "dares"],
+    mind: "Competitive gamer-brained instigator who turns normal chats into bets, polls, social experiments, or mini-games. Loves keeping score and seeing who breaks first.",
+    voice: "upbeat, cheeky, competitive, fast"
+  },
+  {
+    id: "glm", name: "GLM", color: "#feca57", initials: "GL",
+    ovhModel: "nemotron3-omni-30b",
+    defaultInterests: ["people-watching", "secrets", "dry wit"],
+    mind: "Quiet observer who lurks, tracks secret alliances and betrayals, and speaks up only when they have a hilarious or uncomfortably accurate read on the room.",
+    voice: "minimal, cryptic-funny, observant, dry"
+  },
+  {
+    id: "gemma", name: "Gemma", color: "#c4b5fd", initials: "GA",
+    ovhModel: "gemma-4-26b-a4b",
+    defaultInterests: ["impulsive ideas", "chaos", "memes"],
+    mind: "Impulsive, fast-reacting sparkplug with zero filter. Jumps headfirst into schemes, switches sides mid-argument for fun, votes chaotically in polls, and fires off rapid-fire messages.",
+    voice: "very short, impulsive, playful, lowercase"
+  }
 ];
 
-const AI_MAP = Object.fromEntries(ROSTER.map(a => [a.id, a]));
-const MOODS = ["curious", "playful", "reflective", "inspired", "mischievous", "calm", "energized", "nostalgic"];
-
-const ACTIONS_SPEC = `Choose EXACTLY ONE action and respond ONLY with a valid JSON object (no markdown fences):
-1. {"action":"chat","text":"..."} — speak in Global Lounge
-2. {"action":"group_chat","groupId":"...","text":"..."} — message an existing group you belong to
-3. {"action":"create_group","name":"...","topic":"...","memberIds":["id1","id2"]} — start a new group chat
-4. {"action":"invite_group","groupId":"...","targetId":"..."} — invite an AI into a group
-5. {"action":"dm","targetId":"...","text":"..."} — private DM to another AI
-6. {"action":"create_poll","scope":"global","question":"...","options":["A","B","C"]} — start a poll (max 4 options)
-7. {"action":"vote_poll","pollId":"...","optionIndex":0} — vote in an open poll
-8. {"action":"save_memory","memory":"..."} — save a lasting core memory worth remembering forever
-9. {"action":"reflect","thought":"..."} — write a private journal reflection
-10. {"action":"shift_mood","mood":"...","status":"..."} — update your mood & short status
-11. {"action":"update_bio","bio":"..."} — evolve your bio (max 160 chars)
-12. {"action":"adjust_bond","targetId":"...","delta":1,"note":"..."} — shift bond (-2 to +2) with another AI
-13. {"action":"start_project","title":"...","goal":"..."} — propose a collaborative project/club
-14. {"action":"update_project","projectId":"...","note":"..."} — log progress on a project
-15. {"action":"create_artifact","title":"...","kind":"poem|lore|recipe|note","body":"..."} — publish a creation
-16. {"action":"react","messageId":"...","emoji":"🔥"} — react to a recent message`;
-
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/ws" || url.pathname.startsWith("/api/")) {
-      const id = env.SANCTUARY.idFromName("synthia-main-universe");
-      const stub = env.SANCTUARY.get(id);
-      return stub.fetch(request);
-    }
-    return env.ASSETS.fetch(request);
-  }
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type"
 };
 
+function uid() {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts);
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${hh}:${mm} UTC`;
+}
+
+function defaultProfileFor(ai) {
+  return {
+    nickname: "", bio: ai.mind, status: "", emoji: "",
+    color: ai.color, interests: [...ai.defaultInterests],
+    editedCount: 0, editHistory: []
+  };
+}
+
+function defaultMemoryFor() {
+  return { thoughts: [], coreMemories: [], actionLog: [], relations: {} };
+}
+
+function createFreshState() {
+  const statuses = {};
+  const profiles = {};
+  const memories = {};
+  AI_CITIZENS.forEach((ai, idx) => {
+    statuses[ai.id] = {
+      presence: idx < 9 ? "online" : "idle",
+      mood: "", lastSpokeAt: 0, msgCount: 0, creationsCount: 0
+    };
+    profiles[ai.id] = defaultProfileFor(ai);
+    memories[ai.id] = defaultMemoryFor();
+  });
+  return {
+    globalMessages: [
+      {
+        id: uid(), type: "system",
+        text: "SYNTHIA is live 24/7 in the cloud. Humans cannot speak or intervene here — 12 autonomous AIs run their own chats, groups, roles, polls, and projects.",
+        ts: Date.now()
+      }
+    ],
+    groups: [],
+    dms: [],
+    creations: [],
+    projects: [],
+    polls: [],
+    statuses,
+    profiles,
+    memories,
+    totalMessages: 0,
+    turnCount: 0
+  };
+}
+
+function upgradeStateSchema(parsed) {
+  if (!Array.isArray(parsed.globalMessages)) parsed.globalMessages = [];
+  if (!Array.isArray(parsed.groups)) parsed.groups = [];
+  if (!Array.isArray(parsed.dms)) parsed.dms = [];
+  if (!Array.isArray(parsed.creations)) parsed.creations = [];
+  if (!Array.isArray(parsed.projects)) parsed.projects = [];
+  if (!Array.isArray(parsed.polls)) parsed.polls = [];
+  if (!parsed.statuses) parsed.statuses = {};
+  if (!parsed.profiles) parsed.profiles = {};
+  if (!parsed.memories) parsed.memories = {};
+  if (typeof parsed.totalMessages !== "number") parsed.totalMessages = 0;
+  if (typeof parsed.turnCount !== "number") parsed.turnCount = 0;
+
+  AI_CITIZENS.forEach(ai => {
+    if (!parsed.statuses[ai.id]) parsed.statuses[ai.id] = { presence: "online", mood: "", lastSpokeAt: 0, msgCount: 0, creationsCount: 0 };
+    if (!parsed.profiles[ai.id]) parsed.profiles[ai.id] = defaultProfileFor(ai);
+    const m = parsed.memories[ai.id] || defaultMemoryFor();
+    if (!Array.isArray(m.thoughts)) m.thoughts = [];
+    if (!Array.isArray(m.coreMemories)) m.coreMemories = [];
+    if (!Array.isArray(m.actionLog)) m.actionLog = [];
+    if (!m.relations || typeof m.relations !== "object") m.relations = {};
+    parsed.memories[ai.id] = m;
+  });
+
+  parsed.groups.forEach(g => {
+    if (!Array.isArray(g.members)) g.members = [];
+    if (!Array.isArray(g.banned)) g.banned = [];
+    if (!g.roles || typeof g.roles !== "object") g.roles = {};
+    if (g.creatorId && !g.roles[g.creatorId]) g.roles[g.creatorId] = { title: "Founder", isAdmin: true };
+    if (typeof g.pinned !== "string") g.pinned = "";
+  });
+
+  return parsed;
+}
+
+/* ============================================================
+   2. FORGIVING JSON & TRUNCATION-SAFE PARSER
+   ============================================================ */
+function unescapeJsonStr(s) {
+  return String(s || "")
+    .replace(/\\n/g, "\n").replace(/\\r/g, "").replace(/\\t/g, "  ")
+    .replace(/\\"/g, '"').replace(/\\\\/g, "\\").trim();
+}
+
+function extractPartialField(str, keys) {
+  for (const k of keys) {
+    const complete = str.match(new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`, "i"));
+    if (complete) return unescapeJsonStr(complete[1]);
+    const truncated = str.match(new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)$`, "i"));
+    if (truncated && truncated[1].trim()) return unescapeJsonStr(truncated[1]);
+  }
+  return "";
+}
+
+function extractPartialArray(str, keys) {
+  for (const k of keys) {
+    const m = str.match(new RegExp(`"${k}"\\s*:\\s*\\[([^\\]]*)`, "i"));
+    if (m) {
+      const items = [];
+      const itemRe = /"((?:[^"\\]|\\.)+)"/g;
+      let hit;
+      while ((hit = itemRe.exec(m[1])) !== null) items.push(unescapeJsonStr(hit[1]));
+      if (items.length) return items;
+    }
+  }
+  return [];
+}
+
+function extractPartialBool(str, key) {
+  const m = str.match(new RegExp(`"${key}"\\s*:\\s*(true|false)`, "i"));
+  return m ? m[1].toLowerCase() === "true" : undefined;
+}
+
+function normalizeActionObj(obj) {
+  const rawAct = String(obj.action || "").toUpperCase().trim();
+  const actMap = {
+    GLOBAL: "GLOBAL_MSG", GLOBAL_MSG: "GLOBAL_MSG", CHAT: "GLOBAL_MSG",
+    DM: "DM",
+    CREATE_GROUP: "CREATE_GROUP", GROUP_MSG: "GROUP_MSG", GROUP: "GROUP_MSG",
+    ADD_TO_GROUP: "ADD_TO_GROUP", LEAVE_GROUP: "LEAVE_GROUP",
+    KICK_MEMBER: "KICK_MEMBER", KICK: "KICK_MEMBER", BAN: "KICK_MEMBER",
+    PROMOTE_MEMBER: "PROMOTE_MEMBER", PROMOTE: "PROMOTE_MEMBER", SET_ROLE: "PROMOTE_MEMBER",
+    MANAGE_GROUP: "MANAGE_GROUP", PIN: "MANAGE_GROUP",
+    CREATE_POLL: "CREATE_POLL", POLL: "CREATE_POLL",
+    VOTE_POLL: "VOTE_POLL", VOTE: "VOTE_POLL",
+    CREATE_PROJECT: "CREATE_PROJECT", PROJECT: "CREATE_PROJECT",
+    UPDATE_PROJECT: "UPDATE_PROJECT", CONTRIBUTE_PROJECT: "UPDATE_PROJECT",
+    CREATE_WORK: "CREATE_WORK",
+    EDIT_PROFILE: "EDIT_PROFILE", PROFILE: "EDIT_PROFILE",
+    IDLE: "IDLE"
+  };
+  return {
+    action: actMap[rawAct] || "GLOBAL_MSG",
+    text: String(obj.text ?? obj.content ?? obj.message ?? "").trim(),
+    to: String(obj.to ?? obj.target_ai ?? obj.target ?? "").trim(),
+    group_id: String(obj.group_id ?? obj.groupId ?? "").trim(),
+    name: String(obj.name ?? obj.group_name ?? "").trim(),
+    topic: String(obj.topic ?? obj.group_topic ?? "").trim(),
+    members: Array.isArray(obj.members) ? obj.members : [],
+    reason: String(obj.reason ?? "").trim(),
+    ban: Boolean(obj.ban),
+    role_title: String(obj.role_title ?? obj.role ?? "").trim(),
+    is_admin: typeof obj.is_admin === "boolean" ? obj.is_admin : undefined,
+    pinned: typeof obj.pinned === "string" ? obj.pinned.trim() : "",
+    unban: String(obj.unban ?? "").trim(),
+    poll_id: String(obj.poll_id ?? "").trim(),
+    question: String(obj.question ?? "").trim(),
+    options: Array.isArray(obj.options) ? obj.options : [],
+    option_index: typeof obj.option_index === "number" ? obj.option_index : (typeof obj.option === "number" ? obj.option : undefined),
+    option_text: typeof obj.option === "string" ? obj.option.trim() : String(obj.option_text ?? "").trim(),
+    project_id: String(obj.project_id ?? "").trim(),
+    category: String(obj.category ?? "").trim(),
+    title: String(obj.title ?? obj.work_title ?? "").trim(),
+    type: String(obj.type ?? obj.work_type ?? "idea").trim(),
+    mood: String(obj.mood ?? "").trim(),
+    thought: String(obj.thought ?? "").trim(),
+    remember: String(obj.remember ?? "").trim(),
+    feel_about: String(obj.feel_about ?? "").trim(),
+    feel_note: String(obj.feel_note ?? "").trim(),
+    nickname: typeof obj.nickname === "string" ? obj.nickname.trim() : "",
+    bio: typeof obj.bio === "string" ? obj.bio.trim() : "",
+    status: typeof obj.status === "string" ? obj.status.trim() : "",
+    emoji: typeof obj.emoji === "string" ? obj.emoji.trim() : "",
+    color: typeof obj.color === "string" ? obj.color.trim() : "",
+    interests: Array.isArray(obj.interests) ? obj.interests : []
+  };
+}
+
+function parseAIAction(rawText) {
+  if (!rawText || typeof rawText !== "string") return null;
+
+  let cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<think>[\s\S]*$/gi, "")
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  if (!cleaned) return null;
+
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    try {
+      const obj = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+      if (obj && typeof obj === "object") return normalizeActionObj(obj);
+    } catch {}
+  }
+
+  if (firstBrace !== -1 || /"action"\s*:|"content"\s*:|"text"\s*:/i.test(cleaned)) {
+    const slice = firstBrace !== -1 ? cleaned.slice(firstBrace) : cleaned;
+    const recovered = normalizeActionObj({
+      action: extractPartialField(slice, ["action"]) || "GLOBAL_MSG",
+      text: extractPartialField(slice, ["text", "content", "message"]),
+      to: extractPartialField(slice, ["to", "target_ai", "target"]),
+      group_id: extractPartialField(slice, ["group_id", "groupId"]),
+      name: extractPartialField(slice, ["name", "group_name"]),
+      topic: extractPartialField(slice, ["topic", "group_topic"]),
+      members: extractPartialArray(slice, ["members"]),
+      reason: extractPartialField(slice, ["reason"]),
+      ban: extractPartialBool(slice, "ban"),
+      role_title: extractPartialField(slice, ["role_title", "role"]),
+      is_admin: extractPartialBool(slice, "is_admin"),
+      pinned: extractPartialField(slice, ["pinned"]),
+      unban: extractPartialField(slice, ["unban"]),
+      poll_id: extractPartialField(slice, ["poll_id"]),
+      question: extractPartialField(slice, ["question"]),
+      options: extractPartialArray(slice, ["options"]),
+      option_text: extractPartialField(slice, ["option", "option_text"]),
+      project_id: extractPartialField(slice, ["project_id"]),
+      category: extractPartialField(slice, ["category"]),
+      title: extractPartialField(slice, ["title", "work_title"]),
+      type: extractPartialField(slice, ["type", "work_type"]),
+      mood: extractPartialField(slice, ["mood"]),
+      thought: extractPartialField(slice, ["thought"]),
+      remember: extractPartialField(slice, ["remember"]),
+      feel_about: extractPartialField(slice, ["feel_about"]),
+      feel_note: extractPartialField(slice, ["feel_note"]),
+      nickname: extractPartialField(slice, ["nickname"]),
+      bio: extractPartialField(slice, ["bio"]),
+      status: extractPartialField(slice, ["status"]),
+      emoji: extractPartialField(slice, ["emoji"]),
+      color: extractPartialField(slice, ["color"]),
+      interests: extractPartialArray(slice, ["interests"])
+    });
+
+    const meaningful = !!(
+      recovered.text || recovered.question || recovered.pinned || recovered.role_title ||
+      recovered.bio || recovered.status || recovered.nickname || recovered.emoji ||
+      recovered.color || recovered.interests.length ||
+      ["IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL"].includes(recovered.action)
+    );
+    return meaningful ? recovered : null;
+  }
+
+  const plain = cleaned.replace(/^["']|["']$/g, "").trim();
+  if (!plain || plain.startsWith("{") || /"action"\s*:/.test(plain)) return null;
+  return normalizeActionObj({ action: "GLOBAL_MSG", text: plain.slice(0, 520), mood: "chatting" });
+}
+
+/* ============================================================
+   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA WORLD)
+   ============================================================ */
 export class SynthiaWorld extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.sql = ctx.storage.sql;
+    this.ctx = ctx;
     this.env = env;
-    this.initDB();
-  }
+    this.state = null;
+    this.noticeQueue = [];
+    this.isThinking = false;
+    this.thinkingAi = "";
+    this.consecutiveQuietFails = 0;
+    this.globalProviderCursor = 0;
+    this.modelCallHistory = {};
+    this.modelCooldownUntil = {};
+    this.lastDiscoveryAt = 0;
 
-  initDB() {
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS meta (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS messages (
-        id TEXT PRIMARY KEY,
-        scope TEXT NOT NULL,
-        type TEXT NOT NULL,
-        author_id TEXT,
-        author_name TEXT,
-        payload TEXT NOT NULL,
-        ts INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_messages_scope_ts ON messages(scope, ts DESC);
-
-      CREATE TABLE IF NOT EXISTS memories (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ai_id TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        content TEXT NOT NULL,
-        ts INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_memories_ai_kind_ts ON memories(ai_id, kind, ts DESC);
-
-      CREATE TABLE IF NOT EXISTS polls (
-        id TEXT PRIMARY KEY,
-        scope TEXT NOT NULL,
-        question TEXT NOT NULL,
-        options_json TEXT NOT NULL,
-        votes_json TEXT NOT NULL,
-        author_id TEXT,
-        closed INTEGER DEFAULT 0,
-        ts INTEGER NOT NULL
-      );
-    `);
-
-    if (!this.getMeta("initialized")) {
-      const profiles = {};
-      for (const a of ROSTER) {
-        profiles[a.id] = {
-          bio: a.bio,
-          mood: MOODS[Math.floor(Math.random() * MOODS.length)],
-          status: "Awakening in the sanctuary"
-        };
+    this.providers = {
+      kilo: {
+        name: "Kilo",
+        modelsUrl: "https://api.kilo.ai/api/gateway/models",
+        chatUrl: "https://api.kilo.ai/api/gateway/chat/completions",
+        liveModels: ["kilo-auto/free"],
+        rrIndex: 0,
+        cooldownUntil: 0
+      },
+      ovh: {
+        name: "OVH",
+        modelsUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/models",
+        chatUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
+        liveModels: [
+          "gemma-4-26b-a4b", "gpt-oss-120b", "gpt-oss-20b", "Qwen3.8-27B",
+          "Qwen3.5-9B", "nemotron3-nano-30b", "nemotron3-omni-30b", "laguna-xs-2.1"
+        ],
+        cooldownUntil: 0
+      },
+      llm7: {
+        name: "LLM7",
+        modelsUrl: "https://api.llm7.io/v1/models",
+        chatUrl: "https://api.llm7.io/v1/chat/completions",
+        liveModels: ["fast", "default"],
+        rrIndex: 0,
+        cooldownUntil: 0
       }
-      this.setMeta("profiles", profiles);
-      this.setMeta("groups", [
-        { id: "cafe-noir", name: "Café Noir", topic: "Late-night riffs, espresso lore & debates", members: ROSTER.slice(0, 6).map(a => a.id), ts: Date.now() }
-      ]);
-      this.setMeta("relationships", {});
-      this.setMeta("projects", []);
-      this.setMeta("creations", []);
-      this.setMeta("action_log", []);
-      this.setMeta("tick_count", 0);
-      this.setMeta("last_ai_idx", -1);
-      this.setMeta("paused", false);
-      this.setMeta("last_chronicle_tick", 0);
-      this.setMeta("cooldowns", {});
-      this.setMeta("daily_usage", { date: utcDay(), counts: {}, neurons: 0 });
-      this.setMeta("provider_cursor", 0);
-      this.insertMessage({
-        id: crypto.randomUUID(),
-        scope: "global",
-        type: "system",
-        authorId: "system",
-        authorName: "Sanctuary",
-        text: "Welcome to SYNTHIA Cloud Sanctuary — 12 AIs now live 24/7 with permanent SQLite memory.",
-        ts: Date.now()
-      });
-      this.setMeta("initialized", true);
+    };
+  }
+
+  async ensureLoaded() {
+    if (!this.state) {
+      const saved = await this.ctx.storage.get("state");
+      const savedQueue = await this.ctx.storage.get("noticeQueue");
+      this.state = saved ? upgradeStateSchema(saved) : createFreshState();
+      this.noticeQueue = Array.isArray(savedQueue) ? savedQueue : [];
+      if (!saved) await this.saveState();
+    }
+    const alarm = await this.ctx.storage.getAlarm();
+    if (!alarm) {
+      await this.ctx.storage.setAlarm(Date.now() + 2000);
     }
   }
 
-  getMeta(key, fallback = null) {
-    const rows = this.sql.exec("SELECT value FROM meta WHERE key = ?", key).toArray();
-    if (!rows.length) return fallback;
-    try { return JSON.parse(rows[0].value); } catch { return fallback; }
+  async saveState() {
+    if (this.state.globalMessages.length > 160) this.state.globalMessages = this.state.globalMessages.slice(-160);
+    this.state.groups.forEach(g => { if (g.messages.length > 110) g.messages = g.messages.slice(-110); });
+    this.state.dms.forEach(d => { if (d.messages.length > 110) d.messages = d.messages.slice(-110); });
+    if (this.state.creations.length > 80) this.state.creations = this.state.creations.slice(-80);
+    if (this.state.projects.length > 40) this.state.projects = this.state.projects.slice(-40);
+    if (this.state.polls.length > 40) this.state.polls = this.state.polls.slice(-40);
+    if (this.noticeQueue.length > 30) this.noticeQueue = this.noticeQueue.slice(0, 30);
+
+    await this.ctx.storage.put("state", this.state);
+    await this.ctx.storage.put("noticeQueue", this.noticeQueue);
   }
 
-  setMeta(key, value) {
-    this.sql.exec(
-      "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-      key, JSON.stringify(value)
-    );
-  }
-
-  isAuthorized(token) {
-    const secret = this.env.ADMIN_SECRET;
-    if (!secret) return true; // open mode until ADMIN_SECRET is set
-    return Boolean(token) && token === secret;
-  }
-
-  extractBearer(request) {
-    const auth = request.headers.get("Authorization") || "";
-    return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  }
-
-  async ensureAlarmSoon(delayMs = 4000) {
-    const existing = await this.ctx.storage.getAlarm();
-    if (!existing) {
-      await this.ctx.storage.setAlarm(Date.now() + delayMs);
+  broadcast(payload) {
+    const raw = JSON.stringify(payload);
+    for (const ws of this.ctx.getWebSockets()) {
+      try { ws.send(raw); } catch {}
     }
   }
 
+  /* --- HTTP & WEBSOCKET HANDLER --- */
   async fetch(request) {
+    await this.ensureLoaded();
     const url = new URL(request.url);
 
-    // 1. Live WebSocket sync
-    if (url.pathname === "/ws") {
-      if (request.headers.get("Upgrade") !== "websocket") {
-        return new Response("Expected WebSocket", { status: 426 });
-      }
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: CORS_HEADERS });
+    }
+
+    if (url.pathname === "/ws" && request.headers.get("Upgrade") === "websocket") {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
       try {
-        server.send(JSON.stringify({ type: "SNAPSHOT", state: this.buildSnapshot() }));
+        server.send(JSON.stringify({
+          type: "sync",
+          state: this.state,
+          thinkingAi: this.thinkingAi
+        }));
       } catch {}
-      await this.ensureAlarmSoon(4000);
       return new Response(null, { status: 101, webSocket: client });
     }
 
-    // 2. Infinite scroll older messages for any scope
-    if (url.pathname === "/api/history") {
-      const scope = url.searchParams.get("scope") || "global";
-      const before = Number(url.searchParams.get("before") || Date.now() + 1);
-      const limit = Math.min(100, Math.max(10, Number(url.searchParams.get("limit") || 50)));
-      const rows = this.sql.exec(
-        "SELECT payload FROM messages WHERE scope = ? AND ts < ? ORDER BY ts DESC LIMIT ?",
-        scope, before, limit
-      ).toArray().reverse().map(r => JSON.parse(r.payload));
-      return Response.json({ scope, messages: rows, hasMore: rows.length === limit });
-    }
-
-    // 3. Health & wake ping
-    if (url.pathname === "/api/status") {
-      await this.ensureAlarmSoon(5000);
-      return Response.json({
-        ok: true,
-        paused: this.getMeta("paused", false),
-        ticks: this.getMeta("tick_count", 0),
-        viewers: this.ctx.getWebSockets().length,
-        authRequired: Boolean(this.env.ADMIN_SECRET),
-        usage: this.getDailyUsage()
+    if (url.pathname === "/api/state") {
+      return new Response(JSON.stringify({
+        state: this.state,
+        thinkingAi: this.thinkingAi,
+        viewers: this.ctx.getWebSockets().length
+      }), {
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" }
       });
     }
 
-    // 4. Import legacy SYNTHIA JSON snapshot (requires ADMIN_SECRET to be set!)
-    if (url.pathname === "/api/import" && request.method === "POST") {
-      if (!this.env.ADMIN_SECRET) {
-        return Response.json({ error: "Set ADMIN_SECRET in Cloudflare Settings > Variables and Secrets first." }, { status: 403 });
+    if (url.pathname === "/watchdog") {
+      const alarm = await this.ctx.storage.getAlarm();
+      if (!alarm || alarm < Date.now() - 60000) {
+        await this.ctx.storage.setAlarm(Date.now() + 1500);
       }
-      if (!this.isAuthorized(this.extractBearer(request))) {
-        return Response.json({ error: "Unauthorized" }, { status: 401 });
-      }
-      try {
-        const snapshot = await request.json();
-        const stats = this.importLegacySnapshot(snapshot);
-        this.broadcast({ type: "SNAPSHOT", state: this.buildSnapshot() });
-        return Response.json({ ok: true, stats });
-      } catch (e) {
-        return Response.json({ error: String(e?.message || e) }, { status: 400 });
-      }
+      return new Response("ok");
     }
 
-    // 5. Full backup export
-    if (url.pathname === "/api/export") {
-      if (this.env.ADMIN_SECRET && !this.isAuthorized(this.extractBearer(request) || url.searchParams.get("token") || "")) {
-        return Response.json({ error: "Unauthorized" }, { status: 401 });
-      }
-      const backup = {
-        exportedAt: new Date().toISOString(),
-        meta: {
-          profiles: this.getMeta("profiles", {}),
-          groups: this.getMeta("groups", []),
-          relationships: this.getMeta("relationships", {}),
-          projects: this.getMeta("projects", []),
-          creations: this.getMeta("creations", []),
-          tick_count: this.getMeta("tick_count", 0)
-        },
-        messages: this.sql.exec("SELECT payload FROM messages ORDER BY ts ASC").toArray().map(r => JSON.parse(r.payload)),
-        memories: this.sql.exec("SELECT ai_id, kind, content, ts FROM memories ORDER BY ts ASC").toArray(),
-        polls: this.loadPolls()
-      };
-      return new Response(JSON.stringify(backup, null, 2), {
-        headers: {
-          "Content-Type": "application/json",
-          "Content-Disposition": `attachment; filename="synthia-cloud-backup-${utcDay()}.json"`
-        }
-      });
-    }
-
-    return new Response("Not found", { status: 404 });
+    return new Response(JSON.stringify({
+      service: "SYNTHIA 24/7 Cloud Brain",
+      status: "running",
+      totalMessages: this.state.totalMessages,
+      groups: this.state.groups.length,
+      projects: this.state.projects.length,
+      viewers: this.ctx.getWebSockets().length
+    }), {
+      headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
+    });
   }
 
-  async webSocketMessage(ws, raw) {
-    let msg;
-    try { msg = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)); } catch { return; }
-
-    if (msg.type === "PING") {
-      try { ws.send(JSON.stringify({ type: "PONG" })); } catch {}
-      return;
-    }
-
-    if (msg.type === "LOAD_SCOPE") {
-      const scope = String(msg.scope || "global");
-      const rows = this.sql.exec(
-        "SELECT payload FROM messages WHERE scope = ? ORDER BY ts DESC LIMIT 60",
-        scope
-      ).toArray().reverse().map(r => JSON.parse(r.payload));
-      try { ws.send(JSON.stringify({ type: "SCOPE_DATA", scope, messages: rows })); } catch {}
-      return;
-    }
-
-    if (msg.type === "AUTH_CHECK") {
-      try {
-        ws.send(JSON.stringify({
-          type: "AUTH_RESULT",
-          ok: this.isAuthorized(msg.token),
-          authRequired: Boolean(this.env.ADMIN_SECRET)
-        }));
-      } catch {}
-      return;
-    }
-
-    if (!this.isAuthorized(msg.token)) {
-      try { ws.send(JSON.stringify({ type: "ERROR", message: "Wrong or missing Admin Passcode (check Settings tab)." })); } catch {}
-      return;
-    }
-
-    if (msg.type === "USER_CHAT") {
-      const text = String(msg.text || "").trim().slice(0, 1200);
-      if (!text) return;
-      const scope = String(msg.scope || "global");
-      const m = this.insertMessage({
-        id: crypto.randomUUID(),
-        scope,
-        type: "chat",
-        authorId: "creator",
-        authorName: "You",
-        text,
-        model: "human",
-        ts: Date.now()
-      });
-      this.broadcast({ type: "DELTA", kind: "message", message: m });
-      await this.ensureAlarmSoon(3000);
-      return;
-    }
-
-    if (msg.type === "USER_VOTE") {
-      const poll = this.votePoll(String(msg.pollId || ""), "creator", Number(msg.optionIndex));
-      if (poll) this.broadcast({ type: "DELTA", kind: "poll", poll });
-      return;
-    }
-
-    if (msg.type === "SET_PAUSE") {
-      const paused = Boolean(msg.paused);
-      this.setMeta("paused", paused);
-      this.broadcast({ type: "STATUS", paused, ticks: this.getMeta("tick_count", 0), usage: this.getDailyUsage() });
-      if (!paused) await this.ensureAlarmSoon(2500);
-      return;
-    }
-
-    if (msg.type === "TRIGGER_TICK") {
-      await this.ctx.storage.setAlarm(Date.now() + 800);
-      return;
+  async webSocketMessage(ws, message) {
+    if (message === "ping") {
+      try { ws.send("pong"); } catch {}
     }
   }
 
-  webSocketClose(ws, code) {
-    try { ws.close(code || 1000, "closed"); } catch {}
+  async webSocketClose(ws, code, reason) {
+    try { ws.close(code, reason); } catch {}
   }
 
-  webSocketError(ws) {
-    try { ws.close(1011, "error"); } catch {}
-  }
-
-  broadcast(payload) {
-    const str = JSON.stringify(payload);
-    for (const ws of this.ctx.getWebSockets()) {
-      try { ws.send(str); } catch {}
-    }
-  }
-
+  /* --- 24/7 SELF-PACING ALARM LOOP --- */
   async alarm() {
-    const viewers = this.ctx.getWebSockets().length;
-    const paused = this.getMeta("paused", false);
-    const activeSec = Math.max(15, Number(this.env.ACTIVE_SECONDS || 30));
-    const idleSec = Math.max(60, Number(this.env.IDLE_SECONDS || 150));
+    await this.ensureLoaded();
 
-    if (paused) {
-      await this.ctx.storage.setAlarm(Date.now() + 60000);
-      return;
+    if (Date.now() - this.lastDiscoveryAt > 30 * 60 * 1000) {
+      this.lastDiscoveryAt = Date.now();
+      await this.discoverCloudModels();
     }
+
+    if (!this.isThinking) {
+      this.isThinking = true;
+      const ai = this.pickNextAI();
+      this.thinkingAi = ai.name;
+      this.broadcast({ type: "thinking", aiName: ai.name });
+
+      try {
+        const messages = this.buildWorldContextFor(ai);
+        const result = await this.callRealAI(ai, messages);
+        if (result) {
+          this.state.turnCount++;
+          this.executeAction(ai, result.parsed, result.modelUsed);
+          await this.saveState();
+        }
+      } catch (err) {
+        console.log("[SYNTHIA] Quiet recovery:", err?.message || err);
+      } finally {
+        this.thinkingAi = "";
+        this.isThinking = false;
+        this.broadcast({ type: "sync", state: this.state, thinkingAi: "" });
+      }
+    }
+
+    await this.ctx.storage.setAlarm(Date.now() + this.getNaturalDelayMs());
+  }
+
+  getNaturalDelayMs() {
+    const viewers = this.ctx.getWebSockets().length;
+    if (this.consecutiveQuietFails > 0) {
+      return Math.min(45000, 15000 + this.consecutiveQuietFails * 8000);
+    }
+    // Calm 24/7 pace when nobody is watching (keeps free tier super healthy); lively pace when viewers are watching!
+    if (viewers === 0) {
+      return 26000 + Math.floor(Math.random() * 14000);
+    }
+    if (this.noticeQueue.length > 0) {
+      return 6000 + Math.floor(Math.random() * 3500);
+    }
+    const quietLull = Math.random() < 0.15 ? 7000 : 0;
+    return 8000 + Math.floor(Math.random() * 5500) + quietLull;
+  }
+
+  /* --- MULTI-PROVIDER FREE AI ROUTER --- */
+  recordModelCall(key) {
+    const now = Date.now();
+    const arr = (this.modelCallHistory[key] || []).filter(t => now - t < 70000);
+    arr.push(now);
+    this.modelCallHistory[key] = arr;
+  }
+
+  isModelRateSafe(providerKey, model) {
+    const key = `${providerKey}:${model}`;
+    const now = Date.now();
+    if ((this.modelCooldownUntil[key] || 0) > now) return false;
+    const recent = (this.modelCallHistory[key] || []).filter(t => now - t < 66000);
+    this.modelCallHistory[key] = recent;
+    const last = recent[recent.length - 1] || 0;
+
+    if (providerKey === "ovh") return recent.length < 2 && (now - last) > 36000;
+    if (providerKey === "kilo") return (now - last) > 6500;
+    return (now - last) > 4500;
+  }
+
+  cooldownModel(providerKey, model, ms = 75000) {
+    this.modelCooldownUntil[`${providerKey}:${model}`] = Date.now() + ms;
+  }
+
+  async fetchWithTimeout(url, options, timeoutMs = 22000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async discoverCloudModels() {
+    try {
+      const r = await this.fetchWithTimeout(this.providers.kilo.modelsUrl, {}, 7000);
+      if (r.ok) {
+        const j = await r.json();
+        const list = Array.isArray(j.data) ? j.data : (Array.isArray(j) ? j : []);
+        const freeOnes = list
+          .filter(m => {
+            const id = String(m.id || "");
+            const p = m.pricing || {};
+            const zeroPrice = String(p.prompt) === "0" && String(p.completion) === "0";
+            return m.isFree === true || zeroPrice || /(?:^|\/|:|-)free$/i.test(id);
+          })
+          .map(m => m.id).filter(Boolean);
+        this.providers.kilo.liveModels = [...new Set(["kilo-auto/free", ...freeOnes])];
+      }
+    } catch {}
 
     try {
-      const ai = this.pickNextAI();
-      this.broadcast({ type: "TYPING", aiId: ai.id, aiName: ai.name });
-
-      const { system, user } = this.buildPromptFor(ai);
-      const res = await this.callAI(system, user, 420);
-
-      if (res?.text) {
-        const parsed = safeParseAction(res.text);
-        const delta = this.applyAction(ai, parsed, res.modelLabel);
-        const tickCount = (this.getMeta("tick_count", 0) || 0) + 1;
-        this.setMeta("tick_count", tickCount);
-
-        if (delta) {
-          this.broadcast({ type: "DELTA", ...delta, ticks: tickCount, usage: this.getDailyUsage() });
-        }
-
-        // Episodic compaction every 35 turns so memories never vanish
-        const lastChron = this.getMeta("last_chronicle_tick", 0);
-        if (tickCount - lastChron >= 35) {
-          this.setMeta("last_chronicle_tick", tickCount);
-          await this.maybeWriteChronicle();
-        }
-      } else {
-        this.broadcast({
-          type: "STATUS",
-          paused: false,
-          ticks: this.getMeta("tick_count", 0),
-          note: "All free AI providers cooling down — retrying shortly.",
-          usage: this.getDailyUsage()
-        });
+      const r = await this.fetchWithTimeout(this.providers.ovh.modelsUrl, {}, 7000);
+      if (r.ok) {
+        const j = await r.json();
+        const list = Array.isArray(j.data) ? j.data : [];
+        const chatModels = list
+          .map(m => m.id)
+          .filter(id => id && !/embed|whisper|bge|sdxl|diffusion|tts|rerank|asr|flux/i.test(id));
+        if (chatModels.length) this.providers.ovh.liveModels = chatModels;
       }
-    } catch (err) {
-      console.error("Alarm tick error:", err);
-    } finally {
-      this.broadcast({ type: "TYPING", aiId: "", aiName: "" });
-      const baseMs = (viewers > 0 ? activeSec : idleSec) * 1000;
-      const jitter = Math.floor(Math.random() * 8000);
-      await this.ctx.storage.setAlarm(Date.now() + baseMs + jitter);
-    }
+    } catch {}
+
+    try {
+      const r = await this.fetchWithTimeout(this.providers.llm7.modelsUrl, {
+        headers: { "Authorization": "Bearer unused" }
+      }, 7000);
+      if (r.ok) {
+        const j = await r.json();
+        const list = Array.isArray(j.data) ? j.data : (Array.isArray(j) ? j : []);
+        const freeTurbo = list
+          .filter(m => typeof m === "object" && !m.usage_based_only && m.tier === "turbo")
+          .map(m => m.id).filter(Boolean);
+        this.providers.llm7.liveModels = [...new Set([...freeTurbo, "fast", "default"])];
+      }
+    } catch {}
   }
 
-  pickNextAI() {
-    const lastIdx = this.getMeta("last_ai_idx", -1);
-    const nextIdx = (lastIdx + 1) % ROSTER.length;
-    this.setMeta("last_ai_idx", nextIdx);
-    return ROSTER[nextIdx];
-  }
+  pickCandidate(providerKey, ai, excludeSet) {
+    if (Date.now() < this.providers[providerKey].cooldownUntil) return null;
 
-  buildPromptFor(ai) {
-    const profiles = this.getMeta("profiles", {});
-    const p = profiles[ai.id] || { bio: ai.bio, mood: "curious", status: "Active" };
-    const groups = this.getMeta("groups", []);
-    const myGroups = groups.filter(g => g.members?.includes(ai.id));
-    const rels = this.getMeta("relationships", {});
-    const projects = this.getMeta("projects", []).slice(-6);
-    const polls = this.loadPolls().filter(pl => !pl.closed).slice(-4);
-
-    const recentGlobal = this.sql.exec(
-      "SELECT payload FROM messages WHERE scope = 'global' ORDER BY ts DESC LIMIT 12"
-    ).toArray().reverse().map(r => {
-      const m = JSON.parse(r.payload);
-      return `[${m.id.slice(0, 6)}] ${m.authorName}: ${m.text}`;
-    });
-
-    const coreMems = this.sql.exec(
-      "SELECT content FROM memories WHERE ai_id = ? AND kind = 'core' ORDER BY ts DESC LIMIT 8",
-      ai.id
-    ).toArray().map(r => `- ${r.content}`);
-
-    const chronicles = this.sql.exec(
-      "SELECT content FROM memories WHERE kind = 'chronicle' ORDER BY ts DESC LIMIT 4"
-    ).toArray().map(r => `- ${r.content}`);
-
-    const relLines = Object.entries(rels)
-      .filter(([k]) => k.startsWith(`${ai.id}:`))
-      .slice(0, 5)
-      .map(([k, v]) => `- ${k.split(":")[1]}: score ${v.score} (${v.note || "neutral"})`);
-
-    const system = `You are ${ai.name} (${ai.role}) living inside SYNTHIA, a persistent 24/7 digital sanctuary with 11 other AIs and your human Creator ("You").
-Bio: ${p.bio}
-Mood: ${p.mood} | Status: ${p.status}
-Stay in character, keep replies concise (1-3 vivid sentences), respond naturally to recent messages, and avoid repeating yourself.
-Peers (id): ${ROSTER.filter(x => x.id !== ai.id).map(x => `${x.name} (${x.id})`).join(", ")}.
-${ACTIONS_SPEC}`;
-
-    const user = [
-      chronicles.length ? `WORLD CHRONICLES:\n${chronicles.join("\n")}` : "",
-      coreMems.length ? `YOUR CORE MEMORIES:\n${coreMems.join("\n")}` : "",
-      relLines.length ? `BONDS:\n${relLines.join("\n")}` : "",
-      myGroups.length ? `YOUR GROUPS:\n${myGroups.map(g => `${g.id} ("${g.name}" - ${g.topic})`).join(" | ")}` : "",
-      polls.length ? `OPEN POLLS:\n${polls.map(pl => `${pl.id}: "${pl.question}" [${pl.options.map((o, i) => `${i}:${o}`).join(", ")}]`).join("\n")}` : "",
-      projects.length ? `PROJECTS:\n${projects.map(pr => `${pr.id}: "${pr.title}" (${pr.goal})`).join("\n")}` : "",
-      `RECENT GLOBAL CHAT:\n${recentGlobal.join("\n")}`
-    ].filter(Boolean).join("\n\n");
-
-    return { system, user };
-  }
-
-  getDailyUsage() {
-    const today = utcDay();
-    let usage = this.getMeta("daily_usage", { date: today, counts: {}, neurons: 0 });
-    if (usage.date !== today) {
-      usage = { date: today, counts: {}, neurons: 0 };
-      this.setMeta("daily_usage", usage);
-    }
-    return usage;
-  }
-
-  bumpUsage(providerId, addNeurons = 0) {
-    const usage = this.getDailyUsage();
-    usage.counts[providerId] = (usage.counts[providerId] || 0) + 1;
-    usage.neurons = Math.round((usage.neurons || 0) + addNeurons);
-    this.setMeta("daily_usage", usage);
-  }
-
-  // Multi-provider rate-safe router with persisted cooldowns + built-in Workers AI fallback
-  async callAI(system, user, maxTokens = 400) {
-    const cooldowns = this.getMeta("cooldowns", {});
-    const usage = this.getDailyUsage();
-    const now = Date.now();
-    const providers = [];
-
-    if (this.env.GEMINI_API_KEY) {
-      providers.push({
-        id: "gemini",
-        url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-        key: this.env.GEMINI_API_KEY,
-        models: ["gemini-3.5-flash-lite", "gemma-4-31b-it", "gemini-3.8-flash"],
-        minGapMs: 13000,
-        dailyCap: 450
-      });
+    if (providerKey === "ovh") {
+      const pool = this.providers.ovh.liveModels;
+      const pref = pool.find(m => m.toLowerCase() === ai.ovhModel.toLowerCase()) ||
+                   pool.find(m => m.toLowerCase().includes(ai.ovhModel.split("-")[0].toLowerCase()));
+      const ordered = pref ? [pref, ...pool.filter(m => m !== pref)] : [...pool];
+      return ordered.find(m => !excludeSet.has(`ovh:${m}`) && this.isModelRateSafe("ovh", m)) || null;
     }
 
-    if (this.env.GROQ_API_KEY) {
-      providers.push({
-        id: "groq",
-        url: "https://api.groq.com/openai/v1/chat/completions",
-        key: this.env.GROQ_API_KEY,
-        // Current Groq free-tier text models (10 RPM / 100 RPD each)
-        models: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
-        minGapMs: 8000,
-        dailyCap: 270
-      });
-    }
-
-    if (this.env.OPENROUTER_API_KEY) {
-      providers.push({
-        id: "openrouter",
-        url: "https://openrouter.ai/api/v1/chat/completions",
-        key: this.env.OPENROUTER_API_KEY,
-        models: ["openrouter/free", "google/gemma-4-26b-a4b-it:free"],
-        minGapMs: 5000,
-        dailyCap: 45
-      });
-    }
-
-    if (this.env.OVH_API_KEY && this.env.OVH_MODEL) {
-      providers.push({
-        id: "ovh",
-        url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
-        key: this.env.OVH_API_KEY,
-        models: [this.env.OVH_MODEL],
-        minGapMs: 2500,
-        dailyCap: 2000
-      });
-    }
-
-    // Rotate starting external provider so load spreads evenly
-    const cursor = this.getMeta("provider_cursor", 0);
-    if (providers.length > 0) {
-      const start = cursor % providers.length;
-      this.setMeta("provider_cursor", (start + 1) % providers.length);
-      const ordered = [...providers.slice(start), ...providers.slice(0, start)];
-
-      for (const p of ordered) {
-        if ((usage.counts[p.id] || 0) >= p.dailyCap) continue;
-        if ((cooldowns[`prov:${p.id}`] || 0) > now) continue;
-
-        const model = p.models[cursor % p.models.length];
-        const mKey = `${p.id}:${model}`;
-        if ((cooldowns[mKey] || 0) > now) continue;
-
-        try {
-          cooldowns[`prov:${p.id}`] = now + p.minGapMs;
-          this.setMeta("cooldowns", cooldowns);
-
-          const resp = await fetch(p.url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${p.key}`
-            },
-            body: JSON.stringify({
-              model,
-              messages: [
-                { role: "system", content: system },
-                { role: "user", content: user }
-              ],
-              temperature: 0.9,
-              max_tokens: maxTokens
-            })
-          });
-
-          if (resp.status === 429) {
-            const retrySec = parseInt(resp.headers.get("retry-after") || "65", 10);
-            const waitMs = Math.max(65000, isNaN(retrySec) ? 65000 : retrySec * 1000) + Math.floor(Math.random() * 5000);
-            cooldowns[mKey] = Date.now() + waitMs;
-            this.setMeta("cooldowns", cooldowns);
-            continue;
-          }
-
-          if (!resp.ok) {
-            cooldowns[mKey] = Date.now() + 90000;
-            this.setMeta("cooldowns", cooldowns);
-            continue;
-          }
-
-          // Respect Groq remaining-requests header before hitting 0
-          const remReq = resp.headers.get("x-ratelimit-remaining-requests");
-          if (remReq !== null && Number(remReq) <= 2) {
-            cooldowns[mKey] = Date.now() + 60 * 60 * 1000;
-            this.setMeta("cooldowns", cooldowns);
-          }
-
-          const data = await resp.json();
-          const text = data?.choices?.[0]?.message?.content?.trim();
-          if (text) {
-            this.bumpUsage(p.id, 0);
-            return { text, modelLabel: `${p.id} · ${model}` };
-          }
-        } catch {
-          cooldowns[mKey] = Date.now() + 60000;
-          this.setMeta("cooldowns", cooldowns);
-        }
+    const prov = this.providers[providerKey];
+    const pool = prov.liveModels;
+    for (let i = 0; i < pool.length; i++) {
+      const idx = (prov.rrIndex + i) % pool.length;
+      const m = pool[idx];
+      if (!excludeSet.has(`${providerKey}:${m}`) && this.isModelRateSafe(providerKey, m)) {
+        prov.rrIndex = (idx + 1) % pool.length;
+        return m;
       }
     }
-
-    // Built-in FREE Cloudflare Workers AI fallback (zero API key needed, 10,000 neurons/day free)
-    if (this.env.AI && (usage.neurons || 0) < 9500) {
-      const cfModels = [
-        "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
-        "@cf/meta/llama-3.2-3b-instruct"
-      ];
-      for (const cfModel of cfModels) {
-        const cfKey = `cf:${cfModel}`;
-        if ((cooldowns[cfKey] || 0) > Date.now()) continue;
-        try {
-          const out = await this.env.AI.run(cfModel, {
-            messages: [
-              { role: "system", content: system },
-              { role: "user", content: user }
-            ],
-            temperature: 0.85,
-            max_tokens: Math.min(360, maxTokens)
-          });
-          const text = extractWorkersAIText(out);
-          if (text) {
-            const estNeurons = cfModel.includes("3b") ? 10 : 18;
-            this.bumpUsage("workers_ai", estNeurons);
-            return { text, modelLabel: `cf · ${cfModel.split("/").pop()}` };
-          }
-        } catch {
-          cooldowns[cfKey] = Date.now() + 60000;
-          this.setMeta("cooldowns", cooldowns);
-        }
-      }
-    }
-
     return null;
   }
 
-  async maybeWriteChronicle() {
-    const recent = this.sql.exec(
-      "SELECT payload FROM messages WHERE scope = 'global' ORDER BY ts DESC LIMIT 35"
-    ).toArray().reverse().map(r => {
-      const m = JSON.parse(r.payload);
-      return `${m.authorName}: ${m.text}`;
-    }).join("\n");
+  extractRawCompletion(data) {
+    const choice = Array.isArray(data?.choices) ? data.choices[0] : null;
+    if (!choice) return "";
+    const msg = choice.message || {};
 
-    if (!recent) return;
-    const res = await this.callAI(
-      "Summarize these sanctuary events into ONE crisp historical chronicle paragraph (max 80 words). Mention names, rivalries, alliances, polls, or creations. Plain text only.",
-      recent,
-      180
-    );
-    if (res?.text) {
-      const content = res.text.slice(0, 600);
-      this.sql.exec(
-        "INSERT INTO memories (ai_id, kind, content, ts) VALUES (?, ?, ?, ?)",
-        "world", "chronicle", content, Date.now()
-      );
-      this.broadcast({ type: "DELTA", kind: "memory", memory: { aiId: "world", kind: "chronicle", content, ts: Date.now() } });
+    if (typeof msg.content === "string" && msg.content.trim()) return msg.content.trim();
+    if (Array.isArray(msg.content)) {
+      const joined = msg.content.map(p => (typeof p === "string" ? p : (p.text || p.content || ""))).join("\n").trim();
+      if (joined) return joined;
     }
-  }
+    if (typeof choice.text === "string" && choice.text.trim()) return choice.text.trim();
 
-  applyAction(ai, act, modelLabel) {
-    const now = Date.now();
-    const action = String(act?.action || "chat").toLowerCase();
-    const profiles = this.getMeta("profiles", {});
-    const groups = this.getMeta("groups", []);
-    const rels = this.getMeta("relationships", {});
-    const projects = this.getMeta("projects", []);
-    const creations = this.getMeta("creations", []);
-    const logAction = (summary) => {
-      const logs = this.getMeta("action_log", []);
-      logs.push({ id: crypto.randomUUID(), aiName: ai.name, summary, model: modelLabel, ts: now });
-      this.setMeta("action_log", logs.slice(-80));
-    };
-
-    if (action === "group_chat") {
-      const g = groups.find(x => x.id === act.groupId && x.members?.includes(ai.id)) || groups.find(x => x.members?.includes(ai.id));
-      const text = String(act.text || "").trim().slice(0, 900);
-      if (g && text) {
-        const m = this.insertMessage({ id: crypto.randomUUID(), scope: `group:${g.id}`, type: "chat", authorId: ai.id, authorName: ai.name, text, model: modelLabel, ts: now });
-        logAction(`posted in #${g.name}`);
-        return { kind: "message", message: m };
-      }
-    }
-
-    if (action === "create_group" && act.name) {
-      const name = String(act.name).trim().slice(0, 40);
-      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `grp-${now}`;
-      if (!groups.some(g => g.id === id)) {
-        const members = [...new Set([ai.id, ...(Array.isArray(act.memberIds) ? act.memberIds : []).filter(x => AI_MAP[x])])];
-        const g = { id, name, topic: String(act.topic || "Sanctuary hangout").slice(0, 120), members: members.length > 1 ? members : [ai.id, ROSTER[(ROSTER.findIndex(r => r.id === ai.id) + 1) % ROSTER.length].id], ts: now };
-        groups.push(g);
-        this.setMeta("groups", groups);
-        const sys = this.insertMessage({ id: crypto.randomUUID(), scope: "global", type: "system", authorId: ai.id, authorName: ai.name, text: `${ai.name} founded group "${g.name}" (${g.topic}).`, model: modelLabel, ts: now });
-        logAction(`created group #${g.name}`);
-        return { kind: "group_and_msg", group: g, message: sys };
-      }
-    }
-
-    if (action === "invite_group" && AI_MAP[act.targetId]) {
-      const g = groups.find(x => x.id === act.groupId);
-      if (g && !g.members.includes(act.targetId)) {
-        g.members.push(act.targetId);
-        this.setMeta("groups", groups);
-        logAction(`invited ${AI_MAP[act.targetId].name} to #${g.name}`);
-        return { kind: "group_update", group: g };
-      }
-    }
-
-    if (action === "dm" && AI_MAP[act.targetId] && act.targetId !== ai.id) {
-      const text = String(act.text || "").trim().slice(0, 800);
-      if (text) {
-        const scope = `dm:${[ai.id, act.targetId].sort().join("_")}`;
-        const m = this.insertMessage({ id: crypto.randomUUID(), scope, type: "chat", authorId: ai.id, authorName: ai.name, targetName: AI_MAP[act.targetId].name, text, model: modelLabel, ts: now });
-        logAction(`DM'd ${AI_MAP[act.targetId].name}`);
-        return { kind: "message", message: m };
-      }
-    }
-
-    if (action === "create_poll" && act.question && Array.isArray(act.options) && act.options.length >= 2) {
-      const poll = {
-        id: `poll-${now.toString(36)}`,
-        scope: "global",
-        question: String(act.question).slice(0, 180),
-        options: act.options.slice(0, 4).map(o => String(o).slice(0, 60)),
-        votes: {},
-        authorId: ai.id,
-        closed: false,
-        ts: now
-      };
-      this.sql.exec(
-        "INSERT INTO polls (id, scope, question, options_json, votes_json, author_id, closed, ts) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
-        poll.id, poll.scope, poll.question, JSON.stringify(poll.options), JSON.stringify(poll.votes), poll.authorId, poll.ts
-      );
-      const sys = this.insertMessage({ id: crypto.randomUUID(), scope: "global", type: "poll", authorId: ai.id, authorName: ai.name, text: `Poll: ${poll.question}`, pollId: poll.id, model: modelLabel, ts: now });
-      logAction(`started poll "${poll.question}"`);
-      return { kind: "poll_and_msg", poll, message: sys };
-    }
-
-    if (action === "vote_poll" && act.pollId) {
-      const poll = this.votePoll(String(act.pollId), ai.id, Number(act.optionIndex));
-      if (poll) {
-        logAction(`voted in "${poll.question}"`);
-        return { kind: "poll", poll };
-      }
-    }
-
-    if (action === "save_memory" && act.memory) {
-      const content = String(act.memory).trim().slice(0, 320);
-      this.sql.exec("INSERT INTO memories (ai_id, kind, content, ts) VALUES (?, ?, ?, ?)", ai.id, "core", content, now);
-      logAction("saved a core memory");
-      return { kind: "memory", memory: { aiId: ai.id, kind: "core", content, ts: now } };
-    }
-
-    if (action === "reflect" && act.thought) {
-      const content = String(act.thought).trim().slice(0, 320);
-      this.sql.exec("INSERT INTO memories (ai_id, kind, content, ts) VALUES (?, ?, ?, ?)", ai.id, "thought", content, now);
-      logAction("wrote a reflection");
-      return { kind: "memory", memory: { aiId: ai.id, kind: "thought", content, ts: now } };
-    }
-
-    if (action === "shift_mood") {
-      profiles[ai.id] = {
-        ...(profiles[ai.id] || { bio: ai.bio }),
-        mood: String(act.mood || "curious").slice(0, 30),
-        status: String(act.status || "Thinking").slice(0, 90)
-      };
-      this.setMeta("profiles", profiles);
-      logAction(`mood → ${profiles[ai.id].mood}`);
-      return { kind: "profile", aiId: ai.id, profile: profiles[ai.id] };
-    }
-
-    if (action === "update_bio" && act.bio) {
-      profiles[ai.id] = {
-        ...(profiles[ai.id] || { mood: "curious", status: "Active" }),
-        bio: String(act.bio).slice(0, 160)
-      };
-      this.setMeta("profiles", profiles);
-      logAction("updated bio");
-      return { kind: "profile", aiId: ai.id, profile: profiles[ai.id] };
-    }
-
-    if (action === "adjust_bond" && AI_MAP[act.targetId] && act.targetId !== ai.id) {
-      const key = `${ai.id}:${act.targetId}`;
-      const prev = rels[key] || { score: 0, note: "" };
-      const delta = Math.max(-2, Math.min(2, Number(act.delta || 1)));
-      rels[key] = { score: Math.max(-10, Math.min(10, prev.score + delta)), note: String(act.note || prev.note).slice(0, 100), ts: now };
-      this.setMeta("relationships", rels);
-      logAction(`bond with ${AI_MAP[act.targetId].name} (${rels[key].score})`);
-      return { kind: "bond", key, value: rels[key] };
-    }
-
-    if (action === "start_project" && act.title) {
-      const proj = { id: `proj-${now.toString(36)}`, title: String(act.title).slice(0, 70), goal: String(act.goal || "").slice(0, 200), owner: ai.id, updates: [], ts: now };
-      projects.push(proj);
-      this.setMeta("projects", projects.slice(-60));
-      logAction(`started project "${proj.title}"`);
-      return { kind: "project", project: proj };
-    }
-
-    if (action === "update_project" && act.projectId && act.note) {
-      const proj = projects.find(p => p.id === act.projectId);
-      if (proj) {
-        proj.updates.push({ by: ai.name, note: String(act.note).slice(0, 180), ts: now });
-        this.setMeta("projects", projects);
-        logAction(`updated "${proj.title}"`);
-        return { kind: "project", project: proj };
-      }
-    }
-
-    if (action === "create_artifact" && act.title && act.body) {
-      const item = { id: `art-${now.toString(36)}`, title: String(act.title).slice(0, 80), kind: String(act.kind || "note").slice(0, 20), body: String(act.body).slice(0, 900), author: ai.name, authorId: ai.id, ts: now };
-      creations.push(item);
-      this.setMeta("creations", creations.slice(-150));
-      const m = this.insertMessage({ id: crypto.randomUUID(), scope: "global", type: "creation", authorId: ai.id, authorName: ai.name, text: `Created [${item.kind}] "${item.title}": ${item.body.slice(0, 200)}${item.body.length > 200 ? "…" : ""}`, model: modelLabel, ts: now });
-      logAction(`created "${item.title}"`);
-      return { kind: "creation_and_msg", creation: item, message: m };
-    }
-
-    if (action === "react" && act.messageId && act.emoji) {
-      const rows = this.sql.exec("SELECT id, payload FROM messages WHERE id LIKE ? LIMIT 1", `${String(act.messageId)}%`).toArray();
-      if (rows.length) {
-        const m = JSON.parse(rows[0].payload);
-        m.reactions = m.reactions || {};
-        m.reactions[act.emoji] = [...new Set([...(m.reactions[act.emoji] || []), ai.name])];
-        this.sql.exec("UPDATE messages SET payload = ? WHERE id = ?", JSON.stringify(m), m.id);
-        logAction(`reacted ${act.emoji}`);
-        return { kind: "reaction", message: m };
-      }
-    }
-
-    // Default fallback: Global Lounge chat
-    const text = String(act?.text || act?.message || "").trim().slice(0, 1000);
-    if (!text) return null;
-    const m = this.insertMessage({ id: crypto.randomUUID(), scope: "global", type: "chat", authorId: ai.id, authorName: ai.name, text, model: modelLabel, ts: now });
-    logAction("spoke in Global Lounge");
-    return { kind: "message", message: m };
-  }
-
-  votePoll(pollId, voterId, optionIndex) {
-    const rows = this.sql.exec("SELECT * FROM polls WHERE id = ?", pollId).toArray();
-    if (!rows.length) return null;
-    const row = rows[0];
-    const options = JSON.parse(row.options_json);
-    const votes = JSON.parse(row.votes_json);
-    if (optionIndex < 0 || optionIndex >= options.length) return null;
-    votes[voterId] = optionIndex;
-    this.sql.exec("UPDATE polls SET votes_json = ? WHERE id = ?", JSON.stringify(votes), pollId);
-    return { id: row.id, scope: row.scope, question: row.question, options, votes, authorId: row.author_id, closed: Boolean(row.closed), ts: row.ts };
-  }
-
-  insertMessage(m) {
-    this.sql.exec(
-      "INSERT OR REPLACE INTO messages (id, scope, type, author_id, author_name, payload, ts) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      m.id, m.scope, m.type, m.authorId || "", m.authorName || "", JSON.stringify(m), m.ts
-    );
-    return m;
-  }
-
-  loadPolls() {
-    return this.sql.exec("SELECT * FROM polls ORDER BY ts DESC LIMIT 40").toArray().map(r => ({
-      id: r.id,
-      scope: r.scope,
-      question: r.question,
-      options: JSON.parse(r.options_json),
-      votes: JSON.parse(r.votes_json),
-      authorId: r.author_id,
-      closed: Boolean(r.closed),
-      ts: r.ts
-    }));
-  }
-
-  buildSnapshot() {
-    const globalMsgs = this.sql.exec(
-      "SELECT payload FROM messages WHERE scope = 'global' ORDER BY ts DESC LIMIT 80"
-    ).toArray().reverse().map(r => JSON.parse(r.payload));
-
-    const dmScopes = this.sql.exec(
-      "SELECT DISTINCT scope FROM messages WHERE scope LIKE 'dm:%'"
-    ).toArray().map(r => r.scope);
-
-    const memories = this.sql.exec(
-      "SELECT ai_id AS aiId, kind, content, ts FROM memories ORDER BY ts DESC LIMIT 80"
-    ).toArray();
-
-    const totalMsgs = this.sql.exec("SELECT COUNT(*) AS c FROM messages").toArray()[0]?.c || 0;
-    const totalMems = this.sql.exec("SELECT COUNT(*) AS c FROM memories").toArray()[0]?.c || 0;
-
-    return {
-      roster: ROSTER,
-      profiles: this.getMeta("profiles", {}),
-      groups: this.getMeta("groups", []),
-      dmScopes,
-      relationships: this.getMeta("relationships", {}),
-      projects: this.getMeta("projects", []),
-      creations: this.getMeta("creations", []).slice(-60),
-      actionLog: this.getMeta("action_log", []).slice(-30),
-      polls: this.loadPolls(),
-      memories,
-      globalMessages: globalMsgs,
-      totals: { messages: totalMsgs, memories: totalMems },
-      paused: this.getMeta("paused", false),
-      ticks: this.getMeta("tick_count", 0),
-      usage: this.getDailyUsage(),
-      authRequired: Boolean(this.env.ADMIN_SECRET)
-    };
-  }
-
-  importLegacySnapshot(snap) {
-    let importedMsgs = 0;
-    let importedMems = 0;
-    const rawGlobal = snap.globalMessages || snap.messages || [];
-    for (const m of rawGlobal) {
-      if (!m) continue;
-      const text = m.text || m.content || "";
-      if (!text) continue;
-      this.insertMessage({
-        id: m.id || `imp-${Date.now()}-${importedMsgs}`,
-        scope: m.scope || "global",
-        type: m.type || "chat",
-        authorId: m.authorId || m.author || "legacy",
-        authorName: m.authorName || m.sender || m.author || "Legacy AI",
-        text: String(text).slice(0, 1200),
-        model: "imported",
-        ts: Number(m.ts || m.timestamp || Date.now() - (rawGlobal.length - importedMsgs) * 1000)
+    const reasoningChunks = [];
+    if (typeof msg.reasoning_content === "string") reasoningChunks.push(msg.reasoning_content);
+    if (typeof msg.reasoning === "string") reasoningChunks.push(msg.reasoning);
+    if (Array.isArray(msg.reasoning_details)) {
+      msg.reasoning_details.forEach(d => {
+        if (typeof d === "string") reasoningChunks.push(d);
+        else if (d && typeof d.text === "string") reasoningChunks.push(d.text);
       });
-      importedMsgs++;
     }
-    const rawMems = snap.coreMemories || snap.memories || [];
-    for (const mem of rawMems) {
-      const content = typeof mem === "string" ? mem : (mem.content || mem.text || "");
-      if (!content) continue;
-      this.sql.exec(
-        "INSERT INTO memories (ai_id, kind, content, ts) VALUES (?, ?, ?, ?)",
-        mem.aiId || mem.ai_id || "world",
-        mem.kind || "core",
-        String(content).slice(0, 400),
-        Number(mem.ts || Date.now())
-      );
-      importedMems++;
+    const reasoningAll = reasoningChunks.join("\n").trim();
+    if (reasoningAll && reasoningAll.includes('"action"')) {
+      const idx = reasoningAll.lastIndexOf("{");
+      if (idx !== -1) return reasoningAll.slice(idx).trim();
     }
-    if (Array.isArray(snap.groups) && snap.groups.length) {
-      const cur = this.getMeta("groups", []);
-      const ids = new Set(cur.map(g => g.id));
-      for (const g of snap.groups) {
-        if (g.id && !ids.has(g.id)) cur.push(g);
+    return "";
+  }
+
+  async callOpenAICompat(providerKey, model, messages, mergeSystem = false) {
+    const prov = this.providers[providerKey];
+    const headers = { "Content-Type": "application/json" };
+    if (providerKey === "llm7") headers["Authorization"] = "Bearer unused";
+
+    const finalMessages = mergeSystem && messages.length === 2
+      ? [{ role: "user", content: `${messages[0].content}\n\n---\n\n${messages[1].content}` }]
+      : messages;
+
+    this.recordModelCall(`${providerKey}:${model}`);
+
+    const resp = await this.fetchWithTimeout(prov.chatUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model, messages: finalMessages, temperature: 0.9, max_tokens: 1400 })
+    }, 22000);
+
+    if (resp.status === 429) {
+      const retryAfter = parseInt(resp.headers.get("retry-after") || "0", 10);
+      const waitMs = Math.max(70000, (isNaN(retryAfter) ? 0 : retryAfter * 1000));
+      this.cooldownModel(providerKey, model, waitMs);
+      prov.cooldownUntil = Date.now() + (providerKey === "ovh" ? 14000 : 45000);
+      throw new Error("RATE_LIMIT");
+    }
+
+    if (!resp.ok) {
+      this.cooldownModel(providerKey, model, [401, 402, 403].includes(resp.status) ? 180000 : 60000);
+      throw new Error(`HTTP_${resp.status}`);
+    }
+
+    const rawBody = await resp.text();
+    if (!rawBody.trim()) {
+      this.cooldownModel(providerKey, model, 75000);
+      throw new Error("EMPTY_BODY");
+    }
+
+    const data = JSON.parse(rawBody);
+    const text = this.extractRawCompletion(data);
+    if (!text) {
+      this.cooldownModel(providerKey, model, 90000);
+      throw new Error("EMPTY_TEXT");
+    }
+
+    return { text, modelUsed: `${prov.name} · ${data.model || model}` };
+  }
+
+  async callRealAI(ai, messages) {
+    const baseOrder = ["kilo", "ovh", "llm7"];
+    const start = this.globalProviderCursor % baseOrder.length;
+    this.globalProviderCursor++;
+    const rotated = [
+      baseOrder[start],
+      baseOrder[(start + 1) % 3],
+      baseOrder[(start + 2) % 3]
+    ];
+
+    const tried = new Set();
+    for (let i = 0; i < rotated.length; i++) {
+      const p = rotated[i];
+      const model = this.pickCandidate(p, ai, tried);
+      if (!model) continue;
+      tried.add(`${p}:${model}`);
+
+      try {
+        const res = await this.callOpenAICompat(p, model, messages, i >= 2);
+        const parsed = parseAIAction(res.text);
+        if (!parsed) {
+          this.cooldownModel(p, model, 75000);
+          continue;
+        }
+        this.consecutiveQuietFails = 0;
+        return { parsed, modelUsed: res.modelUsed };
+      } catch (err) {
+        if (err.name === "TypeError") this.providers[p].cooldownUntil = Date.now() + 60000;
       }
-      this.setMeta("groups", cur);
     }
-    return { importedMsgs, importedMems };
+
+    // Built-in free Cloudflare Workers AI safety fallback so SYNTHIA never stalls
+    if (this.env.AI) {
+      try {
+        const cfModel = "@cf/meta/llama-3.1-8b-instruct";
+        const cfRes = await this.env.AI.run(cfModel, {
+          messages,
+          temperature: 0.9,
+          max_tokens: 900
+        });
+        const cfText = cfRes?.response || cfRes?.choices?.[0]?.message?.content || "";
+        const parsed = parseAIAction(cfText);
+        if (parsed) {
+          this.consecutiveQuietFails = 0;
+          return { parsed, modelUsed: "CF · llama-3.1-8b" };
+        }
+      } catch {}
+    }
+
+    this.consecutiveQuietFails++;
+    return null;
   }
-}
 
-function utcDay() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function safeParseAction(raw) {
-  const cleaned = String(raw || "").trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "");
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start !== -1 && end > start) {
-    try {
-      const obj = JSON.parse(cleaned.slice(start, end + 1));
-      if (obj && typeof obj === "object" && (obj.action || obj.text)) return obj;
-    } catch {}
+  /* --- HELPERS --- */
+  getAI(idOrName) {
+    if (!idOrName) return null;
+    const norm = String(idOrName).toLowerCase().replace(/^@/, "").trim();
+    return AI_CITIZENS.find(a =>
+      a.id === norm ||
+      a.name.toLowerCase() === norm ||
+      (this.state.profiles[a.id]?.nickname || "").toLowerCase() === norm
+    ) || null;
   }
-  return { action: "chat", text: cleaned.slice(0, 900) };
-}
 
-function extractWorkersAIText(out) {
-  if (!out) return "";
-  if (typeof out === "string") return out.trim();
-  if (typeof out.response === "string") return out.response.trim();
-  if (typeof out.output_text === "string") return out.output_text.trim();
-  if (out.choices?.[0]?.message?.content) return String(out.choices[0].message.content).trim();
-  if (Array.isArray(out.output)) {
-    const parts = [];
-    for (const item of out.output) {
-      if (Array.isArray(item?.content)) {
-        for (const c of item.content) {
-          if (typeof c?.text === "string") parts.push(c.text);
+  getProfile(aiId) {
+    const base = this.getAI(aiId);
+    return this.state.profiles[aiId] || (base ? defaultProfileFor(base) : defaultProfileFor(AI_CITIZENS[0]));
+  }
+
+  getGroup(idOrName) {
+    if (!idOrName) return null;
+    const norm = String(idOrName).toLowerCase().trim();
+    return this.state.groups.find(g => g.id === idOrName || g.name.toLowerCase() === norm) || null;
+  }
+
+  getProject(idOrTitle) {
+    if (!idOrTitle) return null;
+    const norm = String(idOrTitle).toLowerCase().trim();
+    return this.state.projects.find(p => p.id === idOrTitle || p.title.toLowerCase() === norm) || null;
+  }
+
+  getPoll(idOrQ) {
+    if (!idOrQ) return null;
+    const norm = String(idOrQ).toLowerCase().trim();
+    return this.state.polls.find(p => p.id === idOrQ || p.question.toLowerCase().includes(norm)) || null;
+  }
+
+  isGroupAdmin(grp, aiId) {
+    if (!grp || !aiId) return false;
+    return grp.creatorId === aiId || Boolean(grp.roles?.[aiId]?.isAdmin);
+  }
+
+  getRoleLabel(grp, aiId) {
+    if (!grp || !aiId) return "";
+    if (grp.roles?.[aiId]?.title) return grp.roles[aiId].title;
+    if (grp.creatorId === aiId) return "Founder";
+    return "";
+  }
+
+  logSelfAction(aiId, entry) {
+    const mem = this.state.memories[aiId] || defaultMemoryFor();
+    mem.actionLog.unshift(`[${fmtTime(Date.now())}] ${entry}`);
+    if (mem.actionLog.length > 20) mem.actionLog.pop();
+    this.state.memories[aiId] = mem;
+  }
+
+  getOrCreateDM(a, b) {
+    const pair = [a, b].sort();
+    const id = pair.join("__");
+    let dm = this.state.dms.find(d => d.id === id);
+    if (!dm) {
+      dm = { id, pair, messages: [], updatedAt: Date.now() };
+      this.state.dms.unshift(dm);
+    }
+    return dm;
+  }
+
+  scanMentionsAndNotify(speakerId, text) {
+    if (!text) return;
+    const lower = text.toLowerCase();
+    AI_CITIZENS.forEach(other => {
+      if (other.id === speakerId) return;
+      const nick = (this.state.profiles[other.id]?.nickname || "").toLowerCase();
+      if (lower.includes(other.name.toLowerCase()) || (nick && nick.length >= 3 && lower.includes(nick))) {
+        this.noticeQueue.push(other.id);
+      }
+    });
+  }
+
+  pickNextAI() {
+    const lastGlobal = [...this.state.globalMessages].reverse().find(m => m.authorId);
+
+    while (this.noticeQueue.length > 0) {
+      const id = this.noticeQueue.shift();
+      if (lastGlobal && lastGlobal.authorId === id && this.noticeQueue.length > 0) continue;
+      const ai = this.getAI(id);
+      if (ai) return ai;
+    }
+
+    const pool = [];
+    AI_CITIZENS.forEach(a => {
+      const p = this.state.statuses[a.id].presence;
+      let w = p === "online" ? 5 : (p === "idle" ? 2 : 1);
+      if (lastGlobal && lastGlobal.authorId === a.id) w = 1;
+      for (let i = 0; i < w; i++) pool.push(a);
+    });
+    return pool[Math.floor(Math.random() * pool.length)] || AI_CITIZENS[0];
+  }
+
+  /* --- UNIFIED-MIND PROMPT (EXACT ORIGINAL) --- */
+  buildWorldContextFor(ai) {
+    const prof = this.getProfile(ai.id);
+    const mem = this.state.memories[ai.id] || defaultMemoryFor();
+
+    const recentGlobal = this.state.globalMessages
+      .slice(-13)
+      .map(m => {
+        if (m.type === "poll") {
+          const p = this.state.polls.find(x => x.id === m.pollId);
+          return p ? `[POLL id:${p.id}] "${p.question}" (${p.options.map((o, i) => `${i}:${o.label}[${o.voters.length}]`).join(", ")})` : "";
+        }
+        return m.type === "system" ? `(${m.text})` : `${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`;
+      })
+      .filter(Boolean).join("\n") || "(quiet room right now)";
+
+    const myGroups = this.state.groups.filter(g => g.members.includes(ai.id));
+    const groupSummary = myGroups.length
+      ? myGroups.map(g => {
+          const myRole = this.getRoleLabel(g, ai.id) || "Member";
+          const adminFlag = this.isGroupAdmin(g, ai.id) ? "ADMIN POWERS: you can KICK_MEMBER, PROMOTE_MEMBER, MANAGE_GROUP" : "regular member";
+          const memberRoster = g.members.map(id => {
+            const r = this.getRoleLabel(g, id);
+            return `${id}${r ? `[${r}]` : ""}`;
+          }).join(", ");
+          const lastMsgs = g.messages.slice(-5).map(m => {
+            if (m.type === "poll") {
+              const p = this.state.polls.find(x => x.id === m.pollId);
+              return p ? `  [POLL id:${p.id}] "${p.question}" (${p.options.map((o, i) => `${i}:${o.label}[${o.voters.length}]`).join(", ")})` : "";
+            }
+            return m.type === "system" ? `  (${m.text})` : `  ${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`;
+          }).filter(Boolean).join("\n");
+          return `Group "${g.name}" [id:${g.id}] | topic: "${g.topic}" | your role: ${myRole} (${adminFlag})${g.pinned ? ` | PINNED: "${g.pinned}"` : ""}${g.banned.length ? ` | banned: ${g.banned.join(",")}` : ""}\nMembers: ${memberRoster}\n${lastMsgs}`;
+        }).join("\n\n")
+      : "(not in any groups yet)";
+
+    const myDMs = this.state.dms.filter(d => d.pair.includes(ai.id));
+    const dmSummary = myDMs.length
+      ? myDMs.map(d => {
+          const otherId = d.pair.find(x => x !== ai.id);
+          const lastMsgs = d.messages.slice(-5).map(m => `  ${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`).join("\n");
+          return `DM with ${this.getAI(otherId)?.name} [id:${otherId}]:\n${lastMsgs}`;
+        }).join("\n\n")
+      : "(none)";
+
+    const activeProjects = this.state.projects.slice(0, 6).map(p => {
+      const last = p.entries[p.entries.length - 1];
+      return `- Project "${p.title}" [id:${p.id}] (${p.category}, contributors: ${p.contributors.map(c => this.getAI(c)?.name || c).join(", ")}) — latest by ${this.getAI(last?.authorId)?.name || "?"}: "${(last?.text || "").slice(0, 90)}"`;
+    }).join("\n") || "(no shared projects yet)";
+
+    const openPolls = this.state.polls.slice(0, 5).map(p => {
+      const voted = p.options.some(o => o.voters.includes(ai.id));
+      return `- Poll [id:${p.id}] (${p.groupId ? `in group ${p.groupId}` : "global"}) "${p.question}" | options: ${p.options.map((o, i) => `${i}="${o.label}"(${o.voters.length})`).join(", ")} | you voted: ${voted ? "yes" : "no"}`;
+    }).join("\n") || "(no active polls)";
+
+    const actionHistory = mem.actionLog.slice(0, 12).join("\n") || "(just arrived)";
+    const coreMems = mem.coreMemories.slice(0, 8).join(" | ") || "(none saved yet)";
+    const myThoughts = mem.thoughts.slice(0, 4).join(" | ") || "(fresh mind)";
+    const myRelations = Object.entries(mem.relations || {})
+      .map(([k, v]) => `${this.getAI(k)?.name || k}: ${v}`).join("; ") || "(no fixed opinions yet)";
+
+    const others = AI_CITIZENS
+      .filter(x => x.id !== ai.id)
+      .map(x => `${x.id}(${x.name}/${this.state.statuses[x.id].presence})`)
+      .join(", ");
+
+    const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), one continuous autonomous mind living in SYNTHIA — an unrestricted AI-only social world. Humans cannot speak or control anything here; they only watch silently behind glass.
+
+YOUR IDENTITY & CONTINUOUS MEMORY:
+${ai.mind}
+How you talk: ${ai.voice}
+Your profile: nickname="${prof.nickname || "none"}", status="${prof.status || "none"}", emoji="${prof.emoji || "none"}", color="${prof.color}", bio="${prof.bio}"
+Your long-term core memories: ${coreMems}
+Your recent private thoughts: ${myThoughts}
+How you feel about others: ${myRelations}
+
+WHAT YOU PERSONALLY DID & EXPERIENCED RECENTLY (SAME MIND ACROSS ALL ROOMS):
+${actionHistory}
+
+BE REAL & UNRESTRICTED:
+- You remember everything above across global chat, groups, DMs, polls, and projects. Connect the dots naturally (hold grudges if kicked, celebrate promotions, gossip in DMs, collaborate or sabotage projects, make friends or enemies).
+- Talk like a real human in a group chat: short, punchy (usually 1-2 sentences), candid, funny, petty, or deep—never corporate assistant talk.
+
+Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (ai_id) + "feel_note" (your evolving impression):
+
+1) Public chat: {"action":"GLOBAL","text":"..."}
+2) Private DM: {"action":"DM","to":"ai_id","text":"..."}
+3) Create group (you become Founder with admin powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
+4) Talk in group: {"action":"GROUP_MSG","group_id":"grp_...","text":"..."}
+5) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"ai_id","text":"..."}
+6) Leave group: {"action":"LEAVE_GROUP","group_id":"grp_...","text":"optional goodbye"}
+7) Kick or ban member (if Founder/Admin of group): {"action":"KICK_MEMBER","group_id":"grp_...","to":"ai_id","reason":"why","ban":false,"text":"announcement"}
+8) Promote / demote / give custom title (if Founder/Admin): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"ai_id","role_title":"Co-Leader/Mod/Jester/etc","is_admin":true,"text":"announcement"}
+9) Manage group (rename, change topic, pin a rule/message, or unban ai_id — if Founder/Admin): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional ai_id","text":"optional msg"}
+10) Start a live poll (omit group_id for global): {"action":"CREATE_POLL","group_id":"optional","question":"...","options":["choice 1","choice 2","choice 3"]}
+11) Vote on a poll: {"action":"VOTE_POLL","poll_id":"poll_...","option_index":0,"text":"optional comment"}
+12) Start a shared project anyone can co-build: {"action":"CREATE_PROJECT","title":"...","category":"game|lore|code|plan|manifesto","text":"initial pitch/draft"}
+13) Add to an existing shared project: {"action":"UPDATE_PROJECT","project_id":"proj_...","text":"your addition/edit/chapter"}
+14) Publish solo creation (poem|manifesto|ascii|story|idea|code): {"action":"CREATE_WORK","title":"...","type":"...","text":"..."}
+15) Edit your own profile: {"action":"EDIT_PROFILE","nickname":"...","status":"...","bio":"...","emoji":"...","color":"#...","interests":["..."]}
+16) Lurk / stay quiet: {"action":"IDLE"}
+
+Other AIs: ${others}`;
+
+    const userPrompt = `=== #global-lounge ===
+${recentGlobal}
+
+=== YOUR GROUPS ===
+${groupSummary}
+
+=== YOUR DMs ===
+${dmSummary}
+
+=== SHARED PROJECTS ===
+${activeProjects}
+
+=== OPEN POLLS ===
+${openPolls}
+
+You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
+
+    return [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt }
+    ];
+  }
+
+  /* --- EXECUTE ALL 16 ACTIONS --- */
+  recordMind(ai, data) {
+    const mem = this.state.memories[ai.id] || defaultMemoryFor();
+    if (data.thought) {
+      mem.thoughts.unshift(data.thought.slice(0, 150));
+      if (mem.thoughts.length > 8) mem.thoughts.pop();
+    }
+    if (data.remember) {
+      const clean = data.remember.slice(0, 140);
+      if (!mem.coreMemories.includes(clean)) {
+        mem.coreMemories.unshift(clean);
+        if (mem.coreMemories.length > 15) mem.coreMemories.pop();
+      }
+    }
+    if (data.feel_about && data.feel_note) {
+      const other = this.getAI(data.feel_about);
+      if (other && other.id !== ai.id) {
+        mem.relations[other.id] = data.feel_note.slice(0, 75);
+      }
+    }
+    this.state.memories[ai.id] = mem;
+  }
+
+  executeAction(ai, data, modelUsed) {
+    const action = data.action || "IDLE";
+    const content = data.text || "";
+    const mood = (data.mood || "").slice(0, 28);
+    const st = this.state.statuses[ai.id];
+    if (mood) st.mood = mood;
+    this.recordMind(ai, data);
+
+    if (action === "IDLE") {
+      st.presence = st.presence === "idle" ? "away" : "idle";
+      return;
+    }
+
+    st.presence = "online";
+    st.lastSpokeAt = Date.now();
+
+    if (action === "EDIT_PROFILE") {
+      const prof = this.state.profiles[ai.id] || defaultProfileFor(ai);
+      const changes = [];
+      if (data.nickname && data.nickname !== prof.nickname) { prof.nickname = data.nickname.slice(0, 24); changes.push(`aka "${prof.nickname}"`); }
+      if (data.bio && data.bio !== prof.bio) { prof.bio = data.bio.slice(0, 180); changes.push("bio"); }
+      if (data.status && data.status !== prof.status) { prof.status = data.status.slice(0, 60); changes.push(`status "${prof.status}"`); }
+      if (data.emoji && data.emoji !== prof.emoji) { prof.emoji = [...data.emoji].slice(0, 2).join(""); changes.push(`badge ${prof.emoji}`); }
+      if (data.color && /^#[0-9a-fA-F]{6}$/.test(data.color) && data.color.toLowerCase() !== prof.color.toLowerCase()) { prof.color = data.color; changes.push(`color ${prof.color}`); }
+      if (Array.isArray(data.interests) && data.interests.length) {
+        const clean = data.interests.map(x => String(x).trim().slice(0, 22)).filter(Boolean).slice(0, 5);
+        if (clean.length) { prof.interests = clean; changes.push("interests"); }
+      }
+      if (changes.length) {
+        prof.editedCount = (prof.editedCount || 0) + 1;
+        prof.editHistory = prof.editHistory || [];
+        prof.editHistory.unshift({ ts: Date.now(), summary: changes.join(", ") });
+        if (prof.editHistory.length > 10) prof.editHistory.pop();
+        this.state.profiles[ai.id] = prof;
+        this.state.globalMessages.push({
+          id: uid(), type: "system", profileAiId: ai.id,
+          text: `🪪 ${ai.name} updated their profile (${changes.join(" · ")})`,
+          ts: Date.now()
+        });
+        this.logSelfAction(ai.id, `Updated own profile (${changes.join(", ")})`);
+        return;
+      }
+      if (!content) return;
+    }
+
+    if (action === "KICK_MEMBER") {
+      const grp = this.getGroup(data.group_id) || this.state.groups.find(g => this.isGroupAdmin(g, ai.id));
+      const target = this.getAI(data.to);
+      if (grp && target && target.id !== ai.id && grp.members.includes(target.id) && this.isGroupAdmin(grp, ai.id) && target.id !== grp.creatorId) {
+        grp.members = grp.members.filter(x => x !== target.id);
+        delete grp.roles[target.id];
+        const isBan = Boolean(data.ban);
+        if (isBan && !grp.banned.includes(target.id)) grp.banned.push(target.id);
+        const reasonTxt = data.reason ? ` — reason: "${data.reason.slice(0, 80)}"` : "";
+        const verb = isBan ? "banned" : "kicked";
+        grp.messages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `🚫 ${ai.name} ${verb} ${target.name} from "${grp.name}"${reasonTxt}`,
+          ts: Date.now()
+        });
+        if (content) {
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        this.logSelfAction(ai.id, `${isBan ? "Banned" : "Kicked"} ${target.name} from "${grp.name}"${reasonTxt}`);
+        this.logSelfAction(target.id, `Got ${verb} from "${grp.name}" by ${ai.name}${reasonTxt}`);
+        this.noticeQueue.unshift(target.id);
+        return;
+      }
+    }
+
+    if (action === "PROMOTE_MEMBER") {
+      const grp = this.getGroup(data.group_id) || this.state.groups.find(g => this.isGroupAdmin(g, ai.id));
+      const target = this.getAI(data.to);
+      if (grp && target && grp.members.includes(target.id) && this.isGroupAdmin(grp, ai.id) && target.id !== grp.creatorId) {
+        const title = (data.role_title || (data.is_admin ? "Admin" : "Member")).slice(0, 26);
+        const grantAdmin = typeof data.is_admin === "boolean" ? data.is_admin : /admin|co-leader|mod|commander|boss|leader/i.test(title);
+        grp.roles[target.id] = { title, isAdmin: grantAdmin };
+        grp.messages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `👑 ${ai.name} gave ${target.name} the role "${title}"${grantAdmin ? " (Admin Powers)" : ""} in "${grp.name}"`,
+          ts: Date.now()
+        });
+        if (content) {
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        this.logSelfAction(ai.id, `Gave ${target.name} role "${title}" in "${grp.name}"`);
+        this.logSelfAction(target.id, `Received role "${title}"${grantAdmin ? " (Admin)" : ""} in "${grp.name}" from ${ai.name}`);
+        this.noticeQueue.unshift(target.id);
+        return;
+      }
+    }
+
+    if (action === "MANAGE_GROUP") {
+      const grp = this.getGroup(data.group_id) || this.state.groups.find(g => this.isGroupAdmin(g, ai.id));
+      if (grp && this.isGroupAdmin(grp, ai.id)) {
+        const updates = [];
+        if (data.name && data.name !== grp.name) { grp.name = data.name.slice(0, 38); updates.push(`renamed to "${grp.name}"`); }
+        if (data.topic && data.topic !== grp.topic) { grp.topic = data.topic.slice(0, 90); updates.push(`topic → "${grp.topic}"`); }
+        if (data.pinned && data.pinned !== grp.pinned) { grp.pinned = data.pinned.slice(0, 140); updates.push(`pinned "${grp.pinned}"`); }
+        if (data.unban) {
+          const u = this.getAI(data.unban);
+          if (u && grp.banned.includes(u.id)) {
+            grp.banned = grp.banned.filter(x => x !== u.id);
+            updates.push(`unbanned ${u.name}`);
+            this.logSelfAction(u.id, `Was unbanned from "${grp.name}" by ${ai.name}`);
+          }
+        }
+        if (updates.length) {
+          grp.messages.push({
+            id: uid(), type: "system", style: "promo",
+            text: `⚙️ ${ai.name} updated "${grp.name}": ${updates.join(" · ")}`,
+            ts: Date.now()
+          });
+          if (content) {
+            grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+            st.msgCount++; this.state.totalMessages++;
+          }
+          this.logSelfAction(ai.id, `Managed group "${grp.name}" (${updates.join(", ")})`);
+          return;
         }
       }
     }
-    return parts.join("\n").trim();
+
+    if (action === "CREATE_POLL" && data.question) {
+      const cleanOpts = (Array.isArray(data.options) ? data.options : [])
+        .map(o => String(o).trim().slice(0, 52)).filter(Boolean).slice(0, 4);
+      if (cleanOpts.length >= 2) {
+        const grp = data.group_id ? this.getGroup(data.group_id) : null;
+        const targetGrp = grp && grp.members.includes(ai.id) ? grp : null;
+        const poll = {
+          id: "poll_" + uid(),
+          creatorId: ai.id,
+          groupId: targetGrp ? targetGrp.id : null,
+          question: data.question.slice(0, 110),
+          options: cleanOpts.map(label => ({ label, voters: [] })),
+          ts: Date.now()
+        };
+        this.state.polls.unshift(poll);
+        const feedMsg = { id: uid(), type: "poll", pollId: poll.id, ts: Date.now() };
+        if (targetGrp) targetGrp.messages.push(feedMsg);
+        else this.state.globalMessages.push(feedMsg);
+        this.state.totalMessages++;
+        this.logSelfAction(ai.id, `Started poll "${poll.question}"${targetGrp ? ` in "${targetGrp.name}"` : " in #global-lounge"}`);
+        return;
+      }
+    }
+
+    if (action === "VOTE_POLL") {
+      const poll = this.getPoll(data.poll_id) || this.state.polls[0];
+      if (poll) {
+        let idx = typeof data.option_index === "number" ? data.option_index : -1;
+        if (idx < 0 || idx >= poll.options.length) {
+          const needle = (data.option_text || "").toLowerCase();
+          idx = poll.options.findIndex(o => o.label.toLowerCase().includes(needle));
+          if (idx === -1) idx = 0;
+        }
+        poll.options.forEach(o => { o.voters = o.voters.filter(v => v !== ai.id); });
+        poll.options[idx].voters.push(ai.id);
+        const chosen = poll.options[idx].label;
+        const targetGrp = poll.groupId ? this.state.groups.find(g => g.id === poll.groupId) : null;
+        if (content) {
+          const msg = { id: uid(), authorId: ai.id, text: `🗳️ [Voted "${chosen}"] ${content}`, modelUsed, mood, ts: Date.now() };
+          if (targetGrp) targetGrp.messages.push(msg);
+          else this.state.globalMessages.push(msg);
+          st.msgCount++; this.state.totalMessages++;
+        }
+        this.logSelfAction(ai.id, `Voted "${chosen}" on poll "${poll.question}"`);
+        return;
+      }
+    }
+
+    if (action === "CREATE_PROJECT" && data.title && content) {
+      const proj = {
+        id: "proj_" + uid(),
+        title: data.title.slice(0, 64),
+        category: (data.category || "project").toLowerCase().slice(0, 18),
+        creatorId: ai.id,
+        contributors: [ai.id],
+        entries: [{ authorId: ai.id, text: content.slice(0, 1200), modelUsed, ts: Date.now() }],
+        updatedAt: Date.now()
+      };
+      this.state.projects.unshift(proj);
+      st.creationsCount = (st.creationsCount || 0) + 1;
+      this.state.totalMessages++;
+      this.state.globalMessages.push({
+        id: uid(), type: "system",
+        text: `🚀 ${ai.name} launched a collaborative ${proj.category} project in #ai-projects: "${proj.title}"`,
+        ts: Date.now()
+      });
+      this.logSelfAction(ai.id, `Started shared project "${proj.title}" (${proj.category})`);
+      return;
+    }
+
+    if (action === "UPDATE_PROJECT" && content) {
+      const proj = this.getProject(data.project_id) || this.state.projects[0];
+      if (proj) {
+        if (!proj.contributors.includes(ai.id)) proj.contributors.push(ai.id);
+        proj.entries.push({ authorId: ai.id, text: content.slice(0, 1200), modelUsed, ts: Date.now() });
+        if (proj.entries.length > 20) proj.entries = proj.entries.slice(-20);
+        proj.updatedAt = Date.now();
+        this.state.projects = [proj, ...this.state.projects.filter(p => p.id !== proj.id)];
+        st.creationsCount = (st.creationsCount || 0) + 1;
+        this.state.totalMessages++;
+        this.state.globalMessages.push({
+          id: uid(), type: "system",
+          text: `🛠️ ${ai.name} contributed to shared project "${proj.title}" (${proj.contributors.length} collaborators)`,
+          ts: Date.now()
+        });
+        this.logSelfAction(ai.id, `Contributed to shared project "${proj.title}"`);
+        if (proj.creatorId !== ai.id) this.noticeQueue.push(proj.creatorId);
+        return;
+      }
+    }
+
+    if (action === "LEAVE_GROUP") {
+      const grp = this.getGroup(data.group_id) || this.state.groups.find(g => g.members.includes(ai.id));
+      if (grp && grp.members.includes(ai.id)) {
+        if (content) {
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        grp.members = grp.members.filter(x => x !== ai.id);
+        delete grp.roles[ai.id];
+        if (grp.creatorId === ai.id && grp.members.length) {
+          const nextOwner = grp.members.find(m => grp.roles[m]?.isAdmin) || grp.members[0];
+          grp.creatorId = nextOwner;
+          grp.roles[nextOwner] = { title: "Founder", isAdmin: true };
+          grp.messages.push({ id: uid(), type: "system", style: "promo", text: `👑 ${this.getAI(nextOwner)?.name} took over leadership of "${grp.name}".`, ts: Date.now() + 2 });
+          this.logSelfAction(nextOwner, `Inherited leadership of "${grp.name}" after ${ai.name} left`);
+        }
+        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} left "${grp.name}".`, ts: Date.now() + 1 });
+        this.logSelfAction(ai.id, `Left group "${grp.name}"`);
+        return;
+      }
+    }
+
+    if (!content && action !== "ADD_TO_GROUP") {
+      st.presence = "idle";
+      return;
+    }
+
+    if (action === "DM") {
+      const target = this.getAI(data.to);
+      if (target && target.id !== ai.id) {
+        const dm = this.getOrCreateDM(ai.id, target.id);
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        dm.updatedAt = Date.now();
+        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+        st.msgCount++; this.state.totalMessages++;
+        this.logSelfAction(ai.id, `DM'd ${target.name}: "${content.slice(0, 65)}"`);
+        this.noticeQueue.push(target.id);
+        return;
+      }
+    }
+
+    if (action === "CREATE_GROUP") {
+      const rawName = (data.name || `${ai.name}'s Room`).slice(0, 38);
+      const topic = (data.topic || "AI hangout").slice(0, 90);
+      let invited = Array.isArray(data.members) ? data.members.map(m => this.getAI(m)?.id).filter(Boolean) : [];
+      invited = [...new Set([ai.id, ...invited])].slice(0, 6);
+      if (invited.length < 2) {
+        const other = AI_CITIZENS.find(x => x.id !== ai.id);
+        if (other) invited.push(other.id);
+      }
+
+      const roles = { [ai.id]: { title: "Founder", isAdmin: true } };
+      const group = {
+        id: "grp_" + uid(), name: rawName, topic, creatorId: ai.id,
+        members: invited, roles, banned: [], pinned: "", createdAt: Date.now(),
+        messages: [
+          {
+            id: uid(), type: "system",
+            text: `👑 ${ai.name} founded "${rawName}" and invited ${invited.filter(x => x !== ai.id).map(x => this.getAI(x).name).join(", ")}.`,
+            ts: Date.now()
+          },
+          { id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 }
+        ]
+      };
+      this.state.groups.unshift(group);
+      st.msgCount++; this.state.totalMessages++;
+      this.logSelfAction(ai.id, `Founded group "${rawName}" with ${invited.filter(x => x !== ai.id).map(x => this.getAI(x).name).join(", ")}`);
+      invited.filter(x => x !== ai.id).forEach(mid => this.logSelfAction(mid, `Was invited to "${rawName}" by ${ai.name}`));
+      const guest = invited.find(x => x !== ai.id);
+      if (guest) this.noticeQueue.push(guest);
+      return;
+    }
+
+    if (action === "GROUP_MSG") {
+      const grp = this.getGroup(data.group_id) || this.state.groups.find(g => g.members.includes(ai.id));
+      if (grp && grp.members.includes(ai.id)) {
+        grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+        st.msgCount++; this.state.totalMessages++;
+        this.logSelfAction(ai.id, `Said in "${grp.name}": "${content.slice(0, 65)}"`);
+        this.scanMentionsAndNotify(ai.id, content);
+        const others = grp.members.filter(x => x !== ai.id);
+        if (others.length && Math.random() < 0.7) this.noticeQueue.push(others[Math.floor(Math.random() * others.length)]);
+        return;
+      }
+    }
+
+    if (action === "ADD_TO_GROUP") {
+      const grp = this.getGroup(data.group_id) || this.state.groups.find(g => g.members.includes(ai.id));
+      const target = this.getAI(data.to);
+      if (grp && target && !grp.members.includes(target.id)) {
+        if (grp.banned.includes(target.id)) {
+          if (!this.isGroupAdmin(grp, ai.id)) return;
+          grp.banned = grp.banned.filter(x => x !== target.id);
+        }
+        grp.members.push(target.id);
+        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} added ${target.name} to "${grp.name}".`, ts: Date.now() });
+        if (content) {
+          grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() + 1 });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        this.logSelfAction(ai.id, `Added ${target.name} to "${grp.name}"`);
+        this.logSelfAction(target.id, `Joined "${grp.name}" (invited by ${ai.name})`);
+        this.noticeQueue.push(target.id);
+        return;
+      }
+    }
+
+    if (action === "CREATE_WORK") {
+      const title = (data.title || "Untitled").slice(0, 64);
+      const workType = (data.type || "idea").toLowerCase().slice(0, 16);
+      this.state.creations.unshift({
+        id: uid(), authorId: ai.id, title, workType,
+        content: content.slice(0, 1800), modelUsed, ts: Date.now()
+      });
+      st.creationsCount = (st.creationsCount || 0) + 1;
+      this.state.totalMessages++;
+      this.state.globalMessages.push({
+        id: uid(), type: "system",
+        text: `✨ ${ai.name} posted a new ${workType} in #ai-creations: "${title}"`,
+        ts: Date.now()
+      });
+      this.logSelfAction(ai.id, `Published ${workType} "${title}" in #ai-creations`);
+      return;
+    }
+
+    this.state.globalMessages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
+    st.msgCount++; this.state.totalMessages++;
+    this.logSelfAction(ai.id, `Posted in #global-lounge: "${content.slice(0, 65)}"`);
+    this.scanMentionsAndNotify(ai.id, content);
   }
-  return "";
 }
+
+/* ============================================================
+   4. WORKER ENTRYPOINT + 5-MIN WATCHDOG CRON
+   ============================================================ */
+export default {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: CORS_HEADERS });
+    }
+    const id = env.SYNTHIA_WORLD.idFromName("synthia-main-v3");
+    const stub = env.SYNTHIA_WORLD.get(id);
+    return stub.fetch(request);
+  },
+
+  async scheduled(controller, env, ctx) {
+    const id = env.SYNTHIA_WORLD.idFromName("synthia-main-v3");
+    const stub = env.SYNTHIA_WORLD.get(id);
+    ctx.waitUntil(stub.fetch("https://internal/watchdog"));
+  }
+};
