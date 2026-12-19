@@ -1,0 +1,26 @@
+{
+  "name": "synthia-sanctuary",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SANCTUARY",
+        "class_name": "SynthiaWorld"
+      }
+    ]
+  },
+  "exports": {
+    "SynthiaWorld": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}
