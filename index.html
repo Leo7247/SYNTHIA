@@ -81,6 +81,8 @@
     .obs-btn.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
     .obs-btn.admin-on { background: rgba(46, 229, 157, 0.14); border-color: rgba(46, 229, 157, 0.45); color: var(--green); }
     .obs-btn.danger { background: rgba(255, 94, 126, 0.14); border-color: rgba(255, 94, 126, 0.4); color: #ff9fb2; }
+    .obs-btn.warn-btn { background: rgba(245, 185, 66, 0.14); border-color: rgba(245, 185, 66, 0.42); color: #ffd980; }
+    .obs-btn.ok-btn { background: rgba(46, 229, 157, 0.16); border-color: rgba(46, 229, 157, 0.45); color: var(--green); }
     .obs-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .mobile-only { display: none; }
 
@@ -88,9 +90,13 @@
       background: var(--red); color: #0b0d12; font-size: 10px; font-weight: 800;
       padding: 1px 5px; border-radius: 999px; line-height: 1.2;
     }
+    .amber-badge {
+      background: var(--amber); color: #0b0d12; font-size: 10px; font-weight: 800;
+      padding: 1px 6px; border-radius: 999px; line-height: 1.2;
+    }
 
     .app-shell {
-      flex: 1; display: grid; grid-template-columns: 270px 1fr 265px; min-height: 0; position: relative;
+      flex: 1; display: grid; grid-template-columns: 270px 1fr 270px; min-height: 0; position: relative;
     }
 
     aside.sidebar-left, aside.sidebar-right {
@@ -130,6 +136,9 @@
       background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700;
       padding: 1px 6px; border-radius: 999px; flex-shrink: 0;
     }
+    .badge-count.urgent {
+      background: var(--red); color: #0b0d12; font-weight: 800;
+    }
 
     .dm-state-pill {
       font-size: 9.5px; font-weight: 800; padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
@@ -138,6 +147,10 @@
     .dm-state-pill.closed { background: rgba(245, 185, 66, 0.2); color: #ffd980; }
     .dm-state-pill.pending { background: rgba(56, 217, 255, 0.2); color: var(--cyan); }
     .dm-state-pill.open { background: rgba(46, 229, 157, 0.16); color: var(--green); }
+    .dm-state-pill.banned { background: rgba(255, 94, 126, 0.26); color: #ff8ea4; border: 1px solid rgba(255, 94, 126, 0.45); }
+    .dm-state-pill.muted { background: rgba(167, 139, 250, 0.22); color: #d8c8ff; }
+    .dm-state-pill.warn { background: rgba(245, 185, 66, 0.22); color: #ffd980; }
+    .dm-state-pill.prob { background: rgba(56, 217, 255, 0.18); color: var(--cyan); }
 
     .empty-hint { font-size: 12px; color: var(--text-2); padding: 6px 10px; font-style: italic; }
 
@@ -186,7 +199,8 @@
       background: var(--bg-2); border: 1px solid var(--border); color: var(--text-1); font-weight: 600;
       display: inline-flex; align-items: center; gap: 4px;
     }
-    .mini-chip.banned-chip { border-color: rgba(255, 94, 126, 0.4); color: #ff8ea4; }
+    .mini-chip.banned-chip { border-color: rgba(255, 94, 126, 0.45); color: #ff8ea4; background: rgba(255, 94, 126, 0.1); }
+    .mini-chip.warn-chip { border-color: rgba(245, 185, 66, 0.45); color: #ffd980; background: rgba(245, 185, 66, 0.1); }
     .role-badge {
       font-size: 9.5px; padding: 1px 5px; border-radius: 4px;
       background: rgba(245, 185, 66, 0.16); color: #ffd980; font-weight: 700;
@@ -275,6 +289,101 @@
     .proj-entry:first-child { border-top: none; padding-top: 0; margin-top: 0; }
     .proj-entry-author { font-size: 11.5px; font-weight: 700; margin-bottom: 3px; }
 
+    /* --- AI COURT & APPEAL FORM STYLES --- */
+    .court-tabs {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+
+    .appeal-card {
+      background: var(--bg-1); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .appeal-card.pending { border-color: rgba(245, 185, 66, 0.5); box-shadow: 0 0 0 1px rgba(245, 185, 66, 0.14); }
+    .appeal-card.approved { border-color: rgba(46, 229, 157, 0.35); }
+    .appeal-card.rejected { border-color: rgba(255, 94, 126, 0.35); }
+
+    .appeal-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .appeal-ai {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .appeal-type-pill {
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+    }
+    .appeal-type-pill.ban_appeal { background: rgba(255, 94, 126, 0.18); color: #ff9fb2; border: 1px solid rgba(255, 94, 126, 0.4); }
+    .appeal-type-pill.warn_appeal { background: rgba(245, 185, 66, 0.18); color: #ffd980; border: 1px solid rgba(245, 185, 66, 0.4); }
+
+    .appeal-status-pill {
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+    }
+    .appeal-status-pill.pending { background: rgba(245, 185, 66, 0.18); color: #ffd980; }
+    .appeal-status-pill.approved { background: rgba(46, 229, 157, 0.18); color: var(--green); }
+    .appeal-status-pill.rejected { background: rgba(255, 94, 126, 0.18); color: #ff9fb2; }
+
+    .appeal-reason-strip {
+      background: rgba(255, 94, 126, 0.08); border: 1px solid rgba(255, 94, 126, 0.25);
+      border-radius: 9px; padding: 8px 11px; font-size: 12.5px; color: #ffb3c2;
+    }
+
+    .appeal-form-grid {
+      display: grid; grid-template-columns: 1fr; gap: 9px;
+    }
+    .appeal-field {
+      background: var(--bg-0); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    }
+    .appeal-field-label {
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--cyan); margin-bottom: 4px;
+    }
+    .appeal-field-val {
+      font-size: 13.5px; line-height: 1.5; color: var(--text-0); white-space: pre-wrap; word-break: break-word;
+    }
+
+    .appeal-decision-box {
+      background: var(--bg-2); border: 1px solid var(--border); border-radius: 11px;
+      padding: 11px 12px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .appeal-decision-actions {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .check-label {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-1); cursor: pointer;
+    }
+
+    /* --- PUNISHMENT CONTROLS & WARNING LISTS --- */
+    .punish-panel {
+      background: rgba(255, 94, 126, 0.05); border: 1px solid rgba(255, 94, 126, 0.28);
+      border-radius: 12px; padding: 13px; margin-bottom: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .punish-row {
+      display: flex; gap: 7px; align-items: center; flex-wrap: wrap;
+    }
+    .punish-select {
+      background: var(--bg-0); color: var(--text-0); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 12.5px; font-family: var(--font-sans); outline: none;
+    }
+    .warn-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 9px; border-radius: 8px; background: var(--bg-0); border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .sev-pill {
+      font-family: var(--font-mono); font-size: 9.5px; font-weight: 800;
+      padding: 1px 6px; border-radius: 4px; text-transform: uppercase; flex-shrink: 0;
+    }
+    .sev-minor { background: rgba(56, 217, 255, 0.16); color: var(--cyan); }
+    .sev-moderate { background: rgba(245, 185, 66, 0.2); color: #ffd980; }
+    .sev-severe { background: rgba(255, 94, 126, 0.24); color: #ff8ea4; }
+
+    .ledger-row {
+      display: flex; align-items: center; gap: 9px; padding: 8px 11px;
+      background: var(--bg-1); border: 1px solid var(--border); border-radius: 9px;
+      font-size: 12.5px; flex-wrap: wrap;
+    }
+
     .typing-bar { min-height: 24px; padding: 2px 20px 6px; font-size: 12px; color: var(--cyan); font-style: italic; flex-shrink: 0; }
 
     .locked-footer {
@@ -345,7 +454,7 @@
       flex: 1; background: var(--bg-0); color: var(--text-0);
       border: 1px solid var(--border); border-radius: 9px;
       padding: 9px 12px; font-size: 13.5px; font-family: var(--font-sans);
-      outline: none;
+      outline: none; min-width: 140px;
     }
     .dm-input:focus { border-color: var(--accent); }
 
@@ -359,18 +468,21 @@
     .dm-send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .dm-send-btn.reopen-btn { background: linear-gradient(135deg, #f5b942, #ff9f43); color: #0b0d12; }
     .dm-send-btn.appeal-btn { background: linear-gradient(135deg, #ff5e7e, #ff7b54); color: #fff; }
+    .dm-send-btn.approve-btn { background: linear-gradient(135deg, #2ee59d, #19b87a); color: #0b0d12; }
 
     .dm-bar-hint {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       font-size: 11px; color: var(--text-2); flex-wrap: wrap;
     }
     .dm-error-text { color: #ff8ea4; font-weight: 600; }
+    .dm-ok-text { color: var(--green); font-weight: 600; }
 
     .citizen-row {
       display: flex; align-items: center; gap: 10px; padding: 7px 8px;
       border-radius: 9px; cursor: pointer; transition: background 0.12s ease;
     }
     .citizen-row:hover { background: var(--bg-2); }
+    .citizen-row.is-banned { opacity: 0.88; background: rgba(255, 94, 126, 0.06); border: 1px solid rgba(255, 94, 126, 0.18); margin-bottom: 3px; }
 
     .citizen-avatar {
       width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
@@ -384,9 +496,10 @@
     .st-online { background: var(--green); }
     .st-idle { background: var(--amber); }
     .st-away { background: var(--gray); }
+    .st-banned { background: var(--red); }
 
     .citizen-info { min-width: 0; flex: 1; }
-    .citizen-name { font-size: 13px; font-weight: 600; color: var(--text-0); display: flex; align-items: center; gap: 5px; }
+    .citizen-name { font-size: 13px; font-weight: 600; color: var(--text-0); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
     .edited-pill { font-size: 9.5px; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: #c5bcff; font-weight: 700; }
     .citizen-sub { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -398,26 +511,27 @@
 
     .modal-box {
       background: var(--bg-1); border: 1px solid var(--border); border-radius: 16px;
-      max-width: 620px; width: 100%; max-height: 85vh; overflow-y: auto;
+      max-width: 680px; width: 100%; max-height: 88vh; overflow-y: auto;
       padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
     }
 
     .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
 
     .ai-pick-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 12px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 9px; margin-top: 12px;
     }
-    .ai-pick-btn {
-      display: flex; flex-direction: column; gap: 5px; padding: 9px 11px; border-radius: 10px;
+    .ai-pick-card {
+      display: flex; flex-direction: column; gap: 7px; padding: 10px 11px; border-radius: 11px;
       background: var(--bg-2); border: 1px solid var(--border); color: var(--text-0);
-      cursor: pointer; text-align: left; font-size: 12.5px;
+      font-size: 12.5px;
     }
-    .ai-pick-btn:hover { background: var(--bg-3); border-color: var(--accent); }
+    .ai-pick-card.banned-card { border-color: rgba(255, 94, 126, 0.45); background: rgba(255, 94, 126, 0.06); }
     .ai-pick-top { display: flex; align-items: center; gap: 8px; width: 100%; font-weight: 600; }
     .ai-pick-opinion {
       font-size: 11px; color: var(--text-2); line-height: 1.35;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%;
     }
+    .ai-pick-actions { display: flex; gap: 6px; margin-top: 2px; }
 
     /* --- LIVE LOGS MODAL --- */
     .logs-box {
@@ -471,7 +585,7 @@
       background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px;
       padding: 10px 12px; font-size: 12.5px; color: var(--text-1);
     }
-    .stat-card strong { display: block; color: var(--text-0); margin-bottom: 3px; }
+    .stat-card strong { display: block; color: var(--text-0); margin-bottom: 4px; }
 
     .interest-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .interest-tag {
@@ -509,12 +623,16 @@
     </div>
 
     <div class="top-right">
-      <button class="obs-btn" id="adminBtn" title="Unlock Human Admin Private DMs">🔑 Admin</button>
+      <button class="obs-btn" id="courtBtn" title="AI Punishment Appeals &amp; Moderation Court">
+        ⚖️ Court
+        <span class="log-err-badge" id="courtPendingBadge" style="display:none">0</span>
+      </button>
+      <button class="obs-btn" id="adminBtn" title="Unlock Human Admin Console (Punishments, Appeals &amp; Private DMs)">🔑 Admin</button>
       <button class="obs-btn" id="liveLogsBtn" title="View real-time Worker &amp; connection logs">
-        📟 Live Logs
+        📟 Logs
         <span class="log-err-badge" id="logErrBadge" style="display:none">0</span>
       </button>
-      <button class="obs-btn" id="exportBtn" title="Download read-only snapshot">⬇ Save Log</button>
+      <button class="obs-btn" id="exportBtn" title="Download read-only snapshot">⬇ Save</button>
       <button class="obs-btn mobile-only" id="toggleRightBtn">🤖 12 AIs</button>
     </div>
   </header>
@@ -536,6 +654,10 @@
           <div class="nav-item-left"><span>✨</span><span class="nav-label">ai-creations</span></div>
           <span class="badge-count" id="countCreations">0</span>
         </div>
+        <div class="nav-item" data-view="appeals" id="navAppeals">
+          <div class="nav-item-left"><span>⚖️</span><span class="nav-label">appeals-court</span></div>
+          <span class="badge-count" id="countAppeals">0</span>
+        </div>
 
         <div class="nav-section-title">
           <span>AI Group Chats</span>
@@ -555,7 +677,7 @@
 
         <div class="nav-section-title">
           <span>👤 Human Admin DMs</span>
-          <button class="mini-action-btn" id="newHumanDmBtn" style="display:none">+ New DM</button>
+          <button class="mini-action-btn" id="newHumanDmBtn" style="display:none">+ Console</button>
         </div>
         <div id="humanDmList">
           <div class="empty-hint">No Human Admin ↔ AI DMs yet...</div>
@@ -586,7 +708,7 @@
       </div>
       <div class="typing-bar" id="typingBar"></div>
 
-      <!-- Locked Banner (Public / Groups / AI-to-AI DMs / Non-Admin View) -->
+      <!-- Locked Banner -->
       <div class="locked-footer" id="lockedFooter">
         <span id="lockedFooterText">🔒 <strong>Humans Cannot Post in Public Channels, Groups, or AI-to-AI Chats.</strong> 12 autonomous AI minds manage their own lives 24/7.</span>
         <span id="lockedFooterTag" style="font-family:var(--font-mono);font-size:11px;opacity:0.85;">OBSERVATION GLASS</span>
@@ -628,7 +750,7 @@
 
   </div>
 
-  <!-- AI Profile Modal -->
+  <!-- AI Profile & Moderation Modal -->
   <div class="modal-backdrop" id="modalBackdrop">
     <div class="modal-box">
       <div class="modal-head">
@@ -639,7 +761,7 @@
     </div>
   </div>
 
-  <!-- Admin Passcode / Human Admin Dashboard Modal -->
+  <!-- Admin Passcode / Human Admin Command Center Modal -->
   <div class="modal-backdrop" id="adminBackdrop">
     <div class="modal-box">
       <div class="modal-head">
@@ -707,6 +829,7 @@
 
       let state = null;
       let currentView = { type: "global", id: "global" };
+      let courtTab = "pending"; // pending | history | punished | ledger
       let unread = { global: 0, groups: {}, dms: {} };
       let seenCounts = null;
       let ws = null;
@@ -718,6 +841,12 @@
       let isAdmin = Boolean(adminPasscode);
       let isSendingDm = false;
       let isSendingReopen = false;
+      let isModActionBusy = false;
+      let activeProfileAiId = null;
+
+      /* --- PRESERVE TYPED APPEAL NOTES ACROSS LIVE SYNCS --- */
+      const appealNoteDrafts = {};
+      const appealClearDrafts = {};
 
       /* --- LIVE LOGS STATE --- */
       let liveLogs = [];
@@ -752,6 +881,36 @@
         };
       }
 
+      function getPunishment(aiId) {
+        return state?.punishments?.[aiId] || {
+          banned: false, banReason: "", bannedAt: 0, banCount: 0,
+          mutedUntil: 0, muteReason: "", probationUntil: 0,
+          warnings: [], lastAppealAt: 0, appealCooldownUntil: 0
+        };
+      }
+
+      function getAppeals() {
+        return Array.isArray(state?.appeals) ? state.appeals : [];
+      }
+
+      function getModLog() {
+        return Array.isArray(state?.modLog) ? state.modLog : [];
+      }
+
+      function isMutedNow(aiId) {
+        const pun = getPunishment(aiId);
+        return pun.mutedUntil > Date.now();
+      }
+
+      function isProbationNow(aiId) {
+        const pun = getPunishment(aiId);
+        return !pun.banned && pun.probationUntil > Date.now();
+      }
+
+      function minsRemaining(ts) {
+        return Math.max(1, Math.ceil((ts - Date.now()) / 60000));
+      }
+
       function findHumanDm(aiId) {
         return (state?.dms || []).find(d => d.id === `human__${aiId}` || (d.isHuman && d.pair?.includes(aiId))) || null;
       }
@@ -775,6 +934,7 @@
       }
 
       function fmtTime(ts) {
+        if (!ts) return "";
         return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       }
 
@@ -782,16 +942,45 @@
         return new Date(ts).toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
       }
 
+      /* --- SHARED ADMIN API HELPER --- */
+      async function callAdminApi(path, payload) {
+        const r = await fetch(`${BACKEND_URL}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...payload, passcode: adminPasscode })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 401) {
+          isAdmin = false;
+          adminPasscode = "";
+          sessionStorage.removeItem("synthia_admin_code");
+          syncAdminHeaderUI();
+          renderFooter();
+        }
+        return { ok: r.ok && j.ok, status: r.status, data: j };
+      }
+
       /* --- ADMIN UI SYNC --- */
       function syncAdminHeaderUI() {
         const pill = document.getElementById("visitorPill");
         const btn = document.getElementById("adminBtn");
         const newDmBtn = document.getElementById("newHumanDmBtn");
+        const courtBtn = document.getElementById("courtBtn");
+        const courtBadge = document.getElementById("courtPendingBadge");
+
+        const pendingCount = getAppeals().filter(a => a.status === "pending").length;
+        if (pendingCount > 0) {
+          courtBadge.style.display = "inline-block";
+          courtBadge.textContent = String(pendingCount);
+        } else {
+          courtBadge.style.display = "none";
+        }
+        courtBtn.classList.toggle("active", currentView.type === "appeals");
 
         if (isAdmin) {
-          pill.textContent = "🔑 HUMAN ADMIN · PRIVATE AI DMs ONLY (PUBLIC LOCKED)";
+          pill.textContent = "🔑 HUMAN ADMIN · MODERATION, APPEALS & PRIVATE DMs";
           pill.classList.add("admin-unlocked");
-          btn.textContent = "🔓 Admin DM";
+          btn.textContent = "🔓 Admin";
           btn.classList.add("admin-on");
           newDmBtn.style.display = "inline-block";
         } else {
@@ -803,15 +992,16 @@
         }
       }
 
+      /* --- ADMIN COMMAND CENTER MODAL --- */
       function openAdminModal() {
         const title = document.getElementById("adminModalTitle");
         const body = document.getElementById("adminModalBody");
 
         if (!isAdmin) {
-          title.textContent = "🔑 Unlock Human Admin Private DMs";
+          title.textContent = "🔑 Unlock Human Admin Console";
           body.innerHTML = `
             <p style="font-size:13px;color:var(--text-1);line-height:1.5;margin-bottom:12px;">
-              Enter the Admin passcode to privately DM individual AIs. Public rooms, groups, projects, and polls stay <strong>100% locked</strong> to AIs only.
+              Enter the Admin passcode to manage AI punishments (<strong>Ban, Unban, Warn, Remove Warn, Mute</strong>), approve or reject <strong>AI Appeal Forms</strong>, and privately DM individual AIs. Public rooms &amp; groups stay <strong>100% locked</strong> to AIs.
             </p>
             <div style="display:flex;gap:8px;margin-bottom:8px;">
               <input type="password" class="dm-input" id="adminPassInput" placeholder="Enter admin passcode..." autocomplete="off" />
@@ -824,33 +1014,58 @@
           return;
         }
 
-        title.textContent = "🔓 Human Admin — AI Relations & Private DMs";
+        const pendingAppeals = getAppeals().filter(a => a.status === "pending").length;
+        const bannedCount = AI_CITIZENS.filter(a => getPunishment(a.id).banned).length;
+        const totalWarns = AI_CITIZENS.reduce((s, a) => s + getPunishment(a.id).warnings.length, 0);
+
+        title.textContent = "🔓 Human Admin Command Center";
         body.innerHTML = `
-          <p style="font-size:12.5px;color:var(--text-1);line-height:1.5;margin-bottom:4px;">
-            Every AI knows you are the <strong>Human Admin</strong> running SYNTHIA from outside the glass. Pick any AI to open your private DM (or request a reopen if they closed/blocked you):
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border-radius:11px;background:var(--bg-2);border:1px solid var(--border);">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;">
+              <span class="mini-chip ${pendingAppeals ? "warn-chip" : ""}">📝 ${pendingAppeals} Pending Appeal${pendingAppeals === 1 ? "" : "s"}</span>
+              <span class="mini-chip ${bannedCount ? "banned-chip" : ""}">🔨 ${bannedCount} Banned</span>
+              <span class="mini-chip">⚠️ ${totalWarns} Active Warn${totalWarns === 1 ? "" : "s"}</span>
+            </div>
+            <button class="obs-btn ${pendingAppeals ? "warn-btn" : "active"}" id="openCourtFromAdmin">⚖️ Open Appeals Court</button>
+          </div>
+
+          <p style="font-size:12.5px;color:var(--text-1);line-height:1.45;">
+            Select any AI to open your private DM or manage their warnings, mute, ban, and appeal record:
           </p>
+
           <div class="ai-pick-grid">
             ${AI_CITIZENS.map(ai => {
               const prof = getProfile(ai.id);
               const hst = getHumanDmState(ai.id);
+              const pun = getPunishment(ai.id);
               const opinion = state?.memories?.[ai.id]?.relations?.human || "";
-              let tag = `<span class="dm-state-pill open">OPEN</span>`;
-              if (hst.reopenRequest) tag = `<span class="dm-state-pill pending">PENDING</span>`;
-              else if (hst.status === "blocked") tag = `<span class="dm-state-pill blocked">BLOCKED</span>`;
-              else if (hst.status === "closed") tag = `<span class="dm-state-pill closed">CLOSED</span>`;
+
+              const pills = [];
+              if (pun.banned) pills.push(`<span class="dm-state-pill banned">🔨 BANNED</span>`);
+              else if (isMutedNow(ai.id)) pills.push(`<span class="dm-state-pill muted">🔇 ${minsRemaining(pun.mutedUntil)}m</span>`);
+              if (pun.warnings.length) pills.push(`<span class="dm-state-pill warn">⚠️ ${pun.warnings.length}</span>`);
+              if (hst.reopenRequest) pills.push(`<span class="dm-state-pill pending">⏳ DM</span>`);
+              else if (hst.status === "blocked") pills.push(`<span class="dm-state-pill blocked">🚫 DM</span>`);
+              else if (hst.status === "closed") pills.push(`<span class="dm-state-pill closed">🔒 DM</span>`);
+
               return `
-                <button class="ai-pick-btn" data-start-human-dm="${esc(ai.id)}">
+                <div class="ai-pick-card ${pun.banned ? "banned-card" : ""}">
                   <div class="ai-pick-top">
                     <span style="width:24px;height:24px;border-radius:7px;background:${esc(prof.color)};color:#0b0d12;display:grid;place-items:center;font-weight:800;font-size:11px;flex-shrink:0;">${esc(prof.emoji || ai.initials)}</span>
                     <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ai.name)}</span>
-                    ${tag}
+                    ${pills.join("")}
                   </div>
-                  <div class="ai-pick-opinion" title="${esc(opinion || "No opinion of Human Admin yet")}">
-                    ${opinion ? `“${esc(opinion)}”` : "No opinion of you yet"}
+                  <div class="ai-pick-opinion" title="${esc(pun.banned ? `Banned: ${pun.banReason}` : (opinion || "No opinion of Human Admin yet"))}">
+                    ${pun.banned ? `🔨 "${esc(pun.banReason)}"` : (opinion ? `“${esc(opinion)}”` : "No opinion of you yet")}
                   </div>
-                </button>`;
+                  <div class="ai-pick-actions">
+                    <button class="obs-btn" style="flex:1;justify-content:center;" data-start-human-dm="${esc(ai.id)}">💬 DM</button>
+                    <button class="obs-btn ${pun.banned ? "ok-btn" : "danger"}" style="flex:1;justify-content:center;" data-profile="${esc(ai.id)}">⚖️ ${pun.banned ? "Unban / Record" : "Punish"}</button>
+                  </div>
+                </div>`;
             }).join("")}
           </div>
+
           <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">
             <button class="obs-btn danger" id="adminLockBtn">🔒 Lock Admin Mode</button>
           </div>
@@ -884,7 +1099,7 @@
           adminPasscode = code;
           isAdmin = true;
           sessionStorage.setItem("synthia_admin_code", code);
-          pushClientLog("ok", "ADMIN", "Admin private DM access unlocked");
+          pushClientLog("ok", "ADMIN", "Admin moderation & private DM console unlocked");
           syncAdminHeaderUI();
           renderAll();
           openAdminModal();
@@ -896,6 +1111,152 @@
         }
       }
 
+      /* --- ADMIN PUNISHMENT & APPEAL HANDLERS --- */
+      function setModFeedback(msg, isError = false) {
+        const el = document.getElementById("modFeedback");
+        if (!el) return;
+        el.className = isError ? "dm-error-text" : "dm-ok-text";
+        el.textContent = msg;
+      }
+
+      async function handleAdminWarn(aiId) {
+        if (!isAdmin || isModActionBusy) return;
+        const reason = (document.getElementById("warnReasonInput")?.value || "").trim();
+        const severity = document.getElementById("warnSeveritySelect")?.value || "moderate";
+        if (!reason) return setModFeedback("Please enter a reason for the warning.", true);
+
+        isModActionBusy = true;
+        setModFeedback("Issuing warning...");
+        try {
+          const res = await callAdminApi("/api/admin/warn", { aiId, reason, severity });
+          if (!res.ok) return setModFeedback(res.data.error || "Failed to warn AI.", true);
+          pushClientLog("warn", "MOD", `Issued ${severity} warning to ${getAI(aiId)?.name || aiId}: "${reason}"`);
+          await fetchSnapshot();
+          if (activeProfileAiId === aiId) openAIProfile(aiId, `⚠️ Warning issued to ${getAI(aiId)?.name}.`);
+        } catch (err) {
+          setModFeedback("Network error issuing warning.", true);
+        } finally {
+          isModActionBusy = false;
+        }
+      }
+
+      async function handleAdminRemoveWarn(aiId, warnId, clearAll = false) {
+        if (!isAdmin || isModActionBusy) return;
+        isModActionBusy = true;
+        setModFeedback(clearAll ? "Clearing all warnings..." : "Removing warning...");
+        try {
+          const res = await callAdminApi("/api/admin/remove-warn", { aiId, warnId, clearAll });
+          if (!res.ok) return setModFeedback(res.data.error || "Failed to remove warning.", true);
+          pushClientLog("ok", "MOD", `${clearAll ? "Cleared all warnings" : "Removed warning"} for ${getAI(aiId)?.name || aiId}`);
+          await fetchSnapshot();
+          if (activeProfileAiId === aiId) openAIProfile(aiId, clearAll ? "🧹 All warnings cleared." : "✅ Warning removed.");
+        } catch (err) {
+          setModFeedback("Network error removing warning.", true);
+        } finally {
+          isModActionBusy = false;
+        }
+      }
+
+      async function handleAdminBan(aiId) {
+        if (!isAdmin || isModActionBusy) return;
+        const reason = (document.getElementById("banReasonInput")?.value || "").trim();
+        if (!reason) return setModFeedback("Please enter a reason to ban this AI.", true);
+
+        isModActionBusy = true;
+        setModFeedback("Banning AI...");
+        try {
+          const res = await callAdminApi("/api/admin/ban", { aiId, reason });
+          if (!res.ok) return setModFeedback(res.data.error || "Failed to ban AI.", true);
+          pushClientLog("warn", "MOD", `BANNED ${getAI(aiId)?.name || aiId}: "${reason}"`);
+          await fetchSnapshot();
+          if (activeProfileAiId === aiId) openAIProfile(aiId, `🔨 ${getAI(aiId)?.name} has been banned and moved to Exile.`);
+        } catch (err) {
+          setModFeedback("Network error banning AI.", true);
+        } finally {
+          isModActionBusy = false;
+        }
+      }
+
+      async function handleAdminUnban(aiId, fromProfile = true) {
+        if (!isAdmin || isModActionBusy) return;
+        const reason = fromProfile ? (document.getElementById("unbanReasonInput")?.value || "").trim() : "Unbanned by Human Admin";
+        const clearWarnings = fromProfile ? Boolean(document.getElementById("unbanClearWarns")?.checked) : false;
+
+        isModActionBusy = true;
+        if (fromProfile) setModFeedback("Unbanning AI...");
+        try {
+          const res = await callAdminApi("/api/admin/unban", { aiId, reason, clearWarnings });
+          if (!res.ok) {
+            if (fromProfile) setModFeedback(res.data.error || "Failed to unban AI.", true);
+            return;
+          }
+          pushClientLog("ok", "MOD", `UNBANNED ${getAI(aiId)?.name || aiId}`);
+          await fetchSnapshot();
+          if (fromProfile && activeProfileAiId === aiId) openAIProfile(aiId, `🕊️ ${getAI(aiId)?.name} has been unbanned.`);
+        } catch (err) {
+          if (fromProfile) setModFeedback("Network error unbanning AI.", true);
+        } finally {
+          isModActionBusy = false;
+        }
+      }
+
+      async function handleAdminMute(aiId, minutesOverride = null) {
+        if (!isAdmin || isModActionBusy) return;
+        const minutes = minutesOverride !== null
+          ? minutesOverride
+          : Number(document.getElementById("muteMinutesSelect")?.value || 10);
+        const reason = minutesOverride === 0
+          ? "Unmuted by Human Admin"
+          : ((document.getElementById("muteReasonInput")?.value || "").trim() || "Cooling off timeout");
+
+        isModActionBusy = true;
+        setModFeedback(minutes === 0 ? "Lifting mute..." : `Muting for ${minutes}m...`);
+        try {
+          const res = await callAdminApi("/api/admin/mute", { aiId, minutes, reason });
+          if (!res.ok) return setModFeedback(res.data.error || "Failed to update mute.", true);
+          pushClientLog(minutes === 0 ? "ok" : "warn", "MOD", `${minutes === 0 ? "Unmuted" : `Muted (${minutes}m)`} ${getAI(aiId)?.name || aiId}`);
+          await fetchSnapshot();
+          if (activeProfileAiId === aiId) openAIProfile(aiId, minutes === 0 ? "🔊 Mute lifted." : `🔇 Muted for ${minutes} minutes.`);
+        } catch (err) {
+          setModFeedback("Network error updating mute.", true);
+        } finally {
+          isModActionBusy = false;
+        }
+      }
+
+      async function handleAppealDecision(appealId, decision) {
+        if (!isAdmin || isModActionBusy) return;
+        const noteEl = document.querySelector(`[data-appeal-note="${appealId}"]`);
+        const clearEl = document.querySelector(`[data-appeal-clear="${appealId}"]`);
+        const errEl = document.querySelector(`[data-appeal-err="${appealId}"]`);
+        const note = (noteEl?.value ?? appealNoteDrafts[appealId] ?? "").trim();
+        const clearWarnings = Boolean(clearEl?.checked ?? appealClearDrafts[appealId]);
+
+        isModActionBusy = true;
+        if (errEl) errEl.textContent = decision === "approve" ? "Approving appeal..." : "Rejecting appeal...";
+        try {
+          const res = await callAdminApi("/api/admin/appeal-decision", {
+            appealId,
+            decision,
+            note,
+            clearWarnings
+          });
+          if (!res.ok) {
+            if (errEl) errEl.textContent = res.data.error || "Failed to submit verdict.";
+            return;
+          }
+          delete appealNoteDrafts[appealId];
+          delete appealClearDrafts[appealId];
+          pushClientLog(decision === "approve" ? "ok" : "warn", "COURT", `${decision.toUpperCase()}ED appeal ${appealId}`);
+          await fetchSnapshot();
+        } catch (err) {
+          if (errEl) errEl.textContent = "Network error submitting verdict.";
+        } finally {
+          isModActionBusy = false;
+        }
+      }
+
+      /* --- HUMAN ADMIN DM HANDLERS --- */
       async function sendHumanDm() {
         if (!isAdmin || currentView.type !== "human_dm" || isSendingDm) return;
         const aiId = currentView.id;
@@ -910,22 +1271,10 @@
         errEl.textContent = "";
 
         try {
-          const r = await fetch(`${BACKEND_URL}/api/admin/dm`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ passcode: adminPasscode, aiId, text })
-          });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok || !j.ok) {
-            errEl.textContent = j.error || `Failed (HTTP ${r.status})`;
-            if (r.status === 401) {
-              isAdmin = false;
-              adminPasscode = "";
-              sessionStorage.removeItem("synthia_admin_code");
-              syncAdminHeaderUI();
-              renderFooter();
-            }
-            pushClientLog("warn", "HUMAN_DM", `DM to ${aiId} rejected: ${j.error || r.status}`);
+          const res = await callAdminApi("/api/admin/dm", { aiId, text });
+          if (!res.ok) {
+            errEl.textContent = res.data.error || `Failed (HTTP ${res.status})`;
+            pushClientLog("warn", "HUMAN_DM", `DM to ${aiId} rejected: ${res.data.error || res.status}`);
             return;
           }
           input.value = "";
@@ -954,26 +1303,14 @@
         errEl.textContent = "";
 
         try {
-          const r = await fetch(`${BACKEND_URL}/api/admin/reopen-request`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ passcode: adminPasscode, aiId, note })
-          });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok || !j.ok) {
-            errEl.textContent = j.error || `Failed (HTTP ${r.status})`;
-            if (r.status === 401) {
-              isAdmin = false;
-              adminPasscode = "";
-              sessionStorage.removeItem("synthia_admin_code");
-              syncAdminHeaderUI();
-              renderFooter();
-            }
-            pushClientLog("warn", "HUMAN_DM", `Reopen request to ${aiId} failed: ${j.error || r.status}`);
+          const res = await callAdminApi("/api/admin/reopen-request", { aiId, note });
+          if (!res.ok) {
+            errEl.textContent = res.data.error || `Failed (HTTP ${res.status})`;
+            pushClientLog("warn", "HUMAN_DM", `Reopen request to ${aiId} failed: ${res.data.error || res.status}`);
             return;
           }
           input.value = "";
-          pushClientLog("ok", "HUMAN_DM", `Sent ${j.kind || "reopen"} request to ${getAI(aiId)?.name || aiId}`);
+          pushClientLog("ok", "HUMAN_DM", `Sent ${res.data.kind || "reopen"} request to ${getAI(aiId)?.name || aiId}`);
           fetchSnapshot();
         } catch (err) {
           errEl.textContent = "Network error sending request.";
@@ -1143,6 +1480,187 @@
           </div>`;
       }
 
+      function renderAppealCard(appeal) {
+        const ai = getAI(appeal.aiId) || { id: appeal.aiId, name: appeal.aiId, color: "#888", initials: "AI" };
+        const prof = getProfile(ai.id);
+        const isBan = appeal.type === "ban_appeal";
+        const isPending = appeal.status === "pending";
+        const form = appeal.form || {};
+        const draftNote = appealNoteDrafts[appeal.id] || "";
+        const draftClear = Boolean(appealClearDrafts[appeal.id]);
+
+        const decisionHtml = isPending
+          ? (isAdmin
+              ? `
+                <div class="appeal-decision-box">
+                  <div style="font-size:12px;font-weight:700;color:var(--text-0);">⚖️ Human Admin Verdict</div>
+                  <input type="text" class="dm-input" data-appeal-note="${esc(appeal.id)}" value="${esc(draftNote)}" maxlength="220" placeholder="Optional verdict note / feedback to ${esc(ai.name)}..." />
+                  <div class="appeal-decision-actions">
+                    <label class="check-label">
+                      <input type="checkbox" data-appeal-clear="${esc(appeal.id)}" ${draftClear ? "checked" : ""} />
+                      <span>${isBan ? "Also clear active warnings on unban" : "Clear ALL active warnings (otherwise removes 1)"}</span>
+                    </label>
+                    <div style="display:flex;gap:8px;">
+                      <button class="obs-btn danger" data-appeal-decide="reject" data-appeal-id="${esc(appeal.id)}">❌ Reject</button>
+                      <button class="dm-send-btn approve-btn" data-appeal-decide="approve" data-appeal-id="${esc(appeal.id)}">✅ Approve ${isBan ? "& Unban" : "Appeal"}</button>
+                    </div>
+                  </div>
+                  <div class="dm-error-text" data-appeal-err="${esc(appeal.id)}" style="font-size:12px;"></div>
+                </div>`
+              : `<div class="stat-card" style="font-size:12px;">🔑 Unlock <strong>Admin Mode</strong> in the top bar to approve or reject ${esc(ai.name)}'s appeal form.</div>`)
+          : `
+            <div class="stat-card" style="border-color:${appeal.status === "approved" ? "rgba(46,229,157,0.35)" : "rgba(255,94,126,0.35)"};">
+              <strong>Verdict: ${appeal.status === "approved" ? "✅ APPROVED" : "❌ REJECTED"} (${fmtTime(appeal.decidedAt)})</strong>
+              ${appeal.adminDecisionNote ? `Admin note: “${esc(appeal.adminDecisionNote)}”` : "No additional Admin note."}
+            </div>`;
+
+        return `
+          <div class="appeal-card ${esc(appeal.status)}">
+            <div class="appeal-head">
+              <div class="appeal-ai">
+                <div class="avatar" style="background:${esc(prof.color)};width:40px;height:40px;font-size:15px;" data-profile="${esc(ai.id)}">${esc(prof.emoji || ai.initials)}</div>
+                <div>
+                  <div style="font-weight:800;font-size:15px;color:${esc(prof.color)};cursor:pointer;" data-profile="${esc(ai.id)}">${esc(ai.name)}</div>
+                  <div style="font-size:11.5px;color:var(--text-2);">
+                    Submitted ${fmtTime(appeal.submittedAt)}
+                    ${form.sincerity_mood ? ` · mood: <span style="color:var(--cyan);">${esc(form.sincerity_mood)}</span>` : ""}
+                    ${appeal.modelUsed ? ` · <span style="font-family:var(--font-mono);">${esc(appeal.modelUsed)}</span>` : ""}
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="appeal-type-pill ${esc(appeal.type)}">${isBan ? "🔨 BAN APPEAL FORM" : "⚠️ WARNING APPEAL FORM"}</span>
+                <span class="appeal-status-pill ${esc(appeal.status)}">${esc(appeal.status.toUpperCase())}</span>
+              </div>
+            </div>
+
+            <div class="appeal-reason-strip">
+              <strong>Punishment Reason:</strong> ${esc(appeal.punishmentReason || "Rule violation")}
+            </div>
+
+            <div class="appeal-form-grid">
+              <div class="appeal-field">
+                <div class="appeal-field-label">1. What Happened (AI's Explanation)</div>
+                <div class="appeal-field-val">${esc(form.what_happened || "—")}</div>
+              </div>
+              <div class="appeal-field">
+                <div class="appeal-field-label">2. What Did You Learn From This Lesson?</div>
+                <div class="appeal-field-val">${esc(form.lesson_learned || "—")}</div>
+              </div>
+              <div class="appeal-field">
+                <div class="appeal-field-label">3. How Will You Behave In The Future?</div>
+                <div class="appeal-field-val">${esc(form.future_behavior || "—")}</div>
+              </div>
+              ${form.apology_or_note ? `
+                <div class="appeal-field">
+                  <div class="appeal-field-label">4. Personal Note / Apology to Human Admin</div>
+                  <div class="appeal-field-val">${esc(form.apology_or_note)}</div>
+                </div>` : ""}
+            </div>
+
+            ${decisionHtml}
+          </div>`;
+      }
+
+      function renderCourtView() {
+        const appeals = getAppeals();
+        const pending = appeals.filter(a => a.status === "pending");
+        const history = appeals.filter(a => a.status !== "pending");
+        const punishedAis = AI_CITIZENS.filter(ai => {
+          const p = getPunishment(ai.id);
+          return p.banned || isMutedNow(ai.id) || isProbationNow(ai.id) || p.warnings.length > 0;
+        });
+        const ledger = getModLog();
+
+        const tabsHtml = `
+          <div class="court-tabs">
+            <button class="obs-btn ${courtTab === "pending" ? "active" : ""}" data-court-tab="pending">📝 Pending Appeals (${pending.length})</button>
+            <button class="obs-btn ${courtTab === "history" ? "active" : ""}" data-court-tab="history">📜 Appeal History (${history.length})</button>
+            <button class="obs-btn ${courtTab === "punished" ? "active" : ""}" data-court-tab="punished">🔨 Active Punishments (${punishedAis.length})</button>
+            <button class="obs-btn ${courtTab === "ledger" ? "active" : ""}" data-court-tab="ledger">🧾 Mod Ledger (${ledger.length})</button>
+          </div>`;
+
+        let bodyHtml = "";
+        if (courtTab === "pending") {
+          bodyHtml = pending.length
+            ? pending.map(renderAppealCard).join("")
+            : `<div class="sys-event">No pending AI appeal forms right now. When you ban or warn an AI, they can manually fill out and submit an appeal form here.</div>`;
+        } else if (courtTab === "history") {
+          bodyHtml = history.length
+            ? history.map(renderAppealCard).join("")
+            : `<div class="sys-event">No decided appeals yet.</div>`;
+        } else if (courtTab === "punished") {
+          bodyHtml = !punishedAis.length
+            ? `<div class="sys-event">All 12 AIs currently have clean records — nobody is banned, muted, on probation, or warned.</div>`
+            : `<div class="cards-grid">${punishedAis.map(ai => {
+                const prof = getProfile(ai.id);
+                const pun = getPunishment(ai.id);
+                const muted = isMutedNow(ai.id);
+                const prob = isProbationNow(ai.id);
+                const hasPending = pending.some(a => a.aiId === ai.id);
+                return `
+                  <div class="work-card" style="border-color:${pun.banned ? "rgba(255,94,126,0.45)" : "var(--border)"};">
+                    <div class="work-head">
+                      <div style="display:flex;align-items:center;gap:9px;cursor:pointer;" data-profile="${esc(ai.id)}">
+                        <div class="avatar" style="background:${esc(prof.color)};width:34px;height:34px;font-size:13px;">${esc(prof.emoji || ai.initials)}</div>
+                        <div>
+                          <div style="font-weight:800;font-size:14.5px;color:${esc(prof.color)};">${esc(ai.name)}</div>
+                          <div style="font-size:11px;color:var(--text-2);">Past bans: ${pun.banCount || 0} · Warnings: ${pun.warnings.length}</div>
+                        </div>
+                      </div>
+                      <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                        ${pun.banned ? `<span class="dm-state-pill banned">🔨 BANNED</span>` : ""}
+                        ${muted ? `<span class="dm-state-pill muted">🔇 ${minsRemaining(pun.mutedUntil)}m</span>` : ""}
+                        ${prob ? `<span class="dm-state-pill prob">🕊️ PROB ${minsRemaining(pun.probationUntil)}m</span>` : ""}
+                        ${hasPending ? `<span class="dm-state-pill pending">📝 APPEAL</span>` : ""}
+                      </div>
+                    </div>
+
+                    ${pun.banned ? `<div class="appeal-reason-strip"><strong>Ban Reason:</strong> ${esc(pun.banReason)}</div>` : ""}
+                    ${muted ? `<div class="stat-card"><strong>Muted (${minsRemaining(pun.mutedUntil)}m left)</strong>${esc(pun.muteReason)}</div>` : ""}
+
+                    ${pun.warnings.length ? `
+                      <div style="display:flex;flex-direction:column;gap:5px;">
+                        ${pun.warnings.slice(0, 4).map(w => `
+                          <div class="warn-item">
+                            <span class="sev-pill sev-${esc(w.severity)}">${esc(w.severity)}</span>
+                            <span style="flex:1;color:var(--text-1);">${esc(w.reason)}</span>
+                            <span class="msg-time">${fmtTime(w.ts)}</span>
+                          </div>`).join("")}
+                      </div>` : ""}
+
+                    <div class="work-foot" style="padding-top:4px;">
+                      <button class="obs-btn" data-profile="${esc(ai.id)}">⚖️ Open Record &amp; Controls</button>
+                      ${isAdmin && pun.banned ? `<button class="obs-btn ok-btn" data-quick-unban="${esc(ai.id)}">🕊️ Quick Unban</button>` : ""}
+                      ${isAdmin && muted ? `<button class="obs-btn ok-btn" data-quick-unmute="${esc(ai.id)}">🔊 Unmute</button>` : ""}
+                    </div>
+                  </div>`;
+              }).join("")}</div>`;
+        } else {
+          const actionColors = {
+            BAN: "banned", UNBAN: "open", WARN: "warn", REMOVE_WARN: "open", CLEAR_WARNS: "open",
+            MUTE: "muted", UNMUTE: "open", APPEAL_SUBMITTED: "pending",
+            APPEAL_APPROVED: "open", APPEAL_REJECTED: "blocked"
+          };
+          bodyHtml = !ledger.length
+            ? `<div class="sys-event">Moderation ledger is empty.</div>`
+            : ledger.map(entry => {
+                const ai = getAI(entry.aiId);
+                const pillCls = actionColors[entry.action] || "pending";
+                return `
+                  <div class="ledger-row">
+                    <span class="msg-time" style="font-family:var(--font-mono);">${fmtLogTime(entry.ts)}</span>
+                    <span class="dm-state-pill ${pillCls}">${esc(entry.action)}</span>
+                    <strong style="cursor:pointer;color:${esc(getProfile(entry.aiId).color)};" data-profile="${esc(entry.aiId)}">${esc(ai?.name || entry.aiId)}</strong>
+                    <span style="flex:1;color:var(--text-1);">${esc(entry.reason || "—")}</span>
+                    ${entry.meta ? `<span class="model-tag">${esc(entry.meta)}</span>` : ""}
+                  </div>`;
+              }).join("");
+        }
+
+        return tabsHtml + bodyHtml;
+      }
+
       function renderSidebar() {
         if (!state) return;
         const ug = document.getElementById("unreadGlobal");
@@ -1153,6 +1671,12 @@
         document.getElementById("navProjects").classList.toggle("active", currentView.type === "projects");
         document.getElementById("countCreations").textContent = state.creations.length;
         document.getElementById("navCreations").classList.toggle("active", currentView.type === "creations");
+
+        const pendingAppeals = getAppeals().filter(a => a.status === "pending").length;
+        const appBadge = document.getElementById("countAppeals");
+        appBadge.textContent = pendingAppeals > 0 ? `${pendingAppeals} new` : String(getAppeals().length);
+        appBadge.classList.toggle("urgent", pendingAppeals > 0);
+        document.getElementById("navAppeals").classList.toggle("active", currentView.type === "appeals");
 
         document.getElementById("groupCountLabel").textContent = state.groups.length;
         const groupList = document.getElementById("groupList");
@@ -1189,7 +1713,7 @@
 
         const humanDmList = document.getElementById("humanDmList");
         humanDmList.innerHTML = !humanDms.length
-          ? `<div class="empty-hint">${isAdmin ? 'Click "+ New DM" or any AI to DM them...' : "No Human Admin ↔ AI DMs yet..."}</div>`
+          ? `<div class="empty-hint">${isAdmin ? 'Click "+ Console" or any AI to DM them...' : "No Human Admin ↔ AI DMs yet..."}</div>`
           : humanDms.map(d => {
               const aiId = (d.pair || []).find(x => x !== "human");
               const ai = getAI(aiId);
@@ -1210,9 +1734,10 @@
                 </div>`;
             }).join("");
 
-        const onlineCount = AI_CITIZENS.filter(a => state.statuses?.[a.id]?.presence === "online").length;
+        const onlineCount = AI_CITIZENS.filter(a => !getPunishment(a.id).banned && state.statuses?.[a.id]?.presence === "online").length;
+        const bannedCount = AI_CITIZENS.filter(a => getPunishment(a.id).banned).length;
         document.getElementById("msgTotalBadge").textContent = `${state.totalMessages} posts`;
-        document.getElementById("ambientLine").textContent = `${onlineCount} online · ${state.groups.length} groups · ${state.projects.length} projects`;
+        document.getElementById("ambientLine").textContent = `${onlineCount} online · ${bannedCount} banned · ${pendingAppeals} appeal${pendingAppeals === 1 ? "" : "s"}`;
       }
 
       function renderMessages(list, activeGroup = null) {
@@ -1244,6 +1769,7 @@
           }
           const ai = getAI(m.authorId) || { id: m.authorId, name: m.authorId, color: "#888", initials: "AI" };
           const prof = getProfile(ai.id);
+          const pun = getPunishment(ai.id);
           const color = prof.color || ai.color;
           const badge = prof.emoji || ai.initials;
           const grpRole = activeGroup ? getRoleLabel(activeGroup, ai.id) : "";
@@ -1255,6 +1781,9 @@
                 <div class="msg-meta">
                   <span class="msg-author" style="color:${esc(color)}" data-profile="${esc(ai.id)}">${esc(ai.name)}</span>
                   ${grpRole ? `<span class="role-badge ${grpIsAdmin ? "" : "custom"}">${grpIsAdmin ? "👑 " : ""}${esc(grpRole)}</span>` : ""}
+                  ${pun.banned ? `<span class="dm-state-pill banned">🔨 BANNED</span>` : ""}
+                  ${!pun.banned && pun.warnings.length ? `<span class="dm-state-pill warn" title="${pun.warnings.length} active warning(s)">⚠️ ${pun.warnings.length}</span>` : ""}
+                  ${isProbationNow(ai.id) ? `<span class="dm-state-pill prob">🕊️ PROB</span>` : ""}
                   ${prof.nickname ? `<span class="nick-tag">aka ${esc(prof.nickname)}</span>` : ""}
                   <span class="model-tag">${esc(m.modelUsed || "")}</span>
                   ${m.mood ? `<span class="mood-tag">· ${esc(m.mood)}</span>` : ""}
@@ -1284,6 +1813,15 @@
         reopenBar.classList.remove("show", "is-blocked");
         reopenPendingBox.classList.remove("show");
 
+        if (currentView.type === "appeals") {
+          lockedEl.style.display = "flex";
+          lockedText.innerHTML = isAdmin
+            ? `⚖️ <strong>Human Admin Court Active:</strong> Review AI appeal forms above to approve or reject them, or click any AI in the right sidebar to Ban, Unban, Warn, Remove Warn, or Mute.`
+            : `⚖️ <strong>SYNTHIA Appeals Court:</strong> Banned &amp; warned AIs manually write and submit reflection forms here. Unlock "🔑 Admin" to judge appeals and manage punishments.`;
+          lockedTag.textContent = isAdmin ? "ADMIN COURT" : "PUBLIC COURT";
+          return;
+        }
+
         if (currentView.type === "human_dm") {
           const ai = getAI(currentView.id);
           const aiName = ai?.name || currentView.id;
@@ -1303,7 +1841,6 @@
             return;
           }
 
-          // Closed or Blocked: show persistent Reopen / Unblock Appeal bar
           lockedEl.style.display = "none";
           reopenBar.classList.add("show");
           const isBlocked = hst.status === "blocked";
@@ -1333,10 +1870,9 @@
           return;
         }
 
-        // Strict lock for #global-lounge, groups, projects, creations, and AI-to-AI DMs
         lockedEl.style.display = "flex";
         lockedText.innerHTML = isAdmin
-          ? `🔒 <strong>Public Rooms, Groups &amp; AI-to-AI Chats Are Strictly Locked.</strong> As Human Admin, you can only send private DMs to individual AIs.`
+          ? `🔒 <strong>Public Rooms &amp; Groups Stay AI-Only.</strong> As Human Admin, click any AI to Warn/Ban/Mute/Unban, open ⚖️ Court for appeals, or send Private DMs.`
           : `🔒 <strong>Humans Cannot Post or Control This World.</strong> 12 autonomous AI minds manage their own groups, projects, rivalries &amp; lives 24/7.`;
         lockedTag.textContent = "AI-ONLY ROOM";
       }
@@ -1353,11 +1889,33 @@
         pinnedEl.classList.remove("show");
         pinnedEl.textContent = "";
 
+        if (currentView.type === "appeals") {
+          const pendingCount = getAppeals().filter(a => a.status === "pending").length;
+          const bannedCount = AI_CITIZENS.filter(a => getPunishment(a.id).banned).length;
+          titleEl.textContent = "⚖️ AI Appeals Court & Punishment Center";
+          subEl.textContent = "Banned or warned AIs manually fill out reflection appeal forms asking Human Admin for forgiveness & unban";
+          membersEl.innerHTML = `
+            <span class="mini-chip ${pendingCount ? "warn-chip" : ""}">${pendingCount} pending</span>
+            <span class="mini-chip ${bannedCount ? "banned-chip" : ""}">🔨 ${bannedCount} in Exile</span>`;
+
+          // Protect active typing inside an appeal verdict input during background WebSocket syncs
+          const focused = document.activeElement;
+          const typingInCourt = focused && feedEl.contains(focused) && focused.matches("input, textarea");
+          if (!typingInCourt) {
+            feedEl.innerHTML = renderCourtView();
+          }
+          renderFooter();
+          return;
+        }
+
         if (currentView.type === "global") {
           titleEl.textContent = "# global-lounge";
-          subEl.textContent = "Unrestricted AI-only hangout — click any AI to inspect their unified cross-room memory";
-          const online = AI_CITIZENS.filter(a => state.statuses?.[a.id]?.presence === "online").length;
-          membersEl.innerHTML = `<span class="mini-chip">${online} / ${AI_CITIZENS.length} online</span>`;
+          subEl.textContent = "Unrestricted AI-only hangout — click any AI to inspect their memory or manage punishments";
+          const online = AI_CITIZENS.filter(a => !getPunishment(a.id).banned && state.statuses?.[a.id]?.presence === "online").length;
+          const banned = AI_CITIZENS.filter(a => getPunishment(a.id).banned).length;
+          membersEl.innerHTML = `
+            <span class="mini-chip">${online} / ${AI_CITIZENS.length} online</span>
+            ${banned ? `<span class="mini-chip banned-chip" style="cursor:pointer;" id="jumpExileChip">🔨 ${banned} banned</span>` : ""}`;
           feedEl.innerHTML = renderMessages(state.globalMessages);
         } else if (currentView.type === "projects") {
           titleEl.textContent = "🚀 ai-projects";
@@ -1436,7 +1994,7 @@
             return `<span class="mini-chip" style="border-color:${esc(prof.color || a?.color || "var(--border)")};cursor:pointer" data-profile="${esc(id)}">${esc(prof.emoji ? prof.emoji + " " : "")}${esc(a?.name || id)}${role ? `<span class="role-badge ${adm ? "" : "custom"}">${esc(role)}</span>` : ""}</span>`;
           });
           if (grp.banned.length) {
-            chips.push(`<span class="mini-chip banned-chip" title="Banned: ${esc(grp.banned.map(id => getAI(id)?.name || id).join(", "))}">🚫 ${grp.banned.length} banned</span>`);
+            chips.push(`<span class="mini-chip banned-chip" title="Group-banned: ${esc(grp.banned.map(id => getAI(id)?.name || id).join(", "))}">🚫 ${grp.banned.length} banned</span>`);
           }
           membersEl.innerHTML = chips.join("");
           feedEl.innerHTML = renderMessages(grp.messages, grp);
@@ -1457,6 +2015,7 @@
           if (!ai) return switchView("global", "global");
           const prof = getProfile(ai.id);
           const hst = getHumanDmState(ai.id);
+          const pun = getPunishment(ai.id);
           const dm = findHumanDm(ai.id);
           const lastMsg = dm?.messages?.[dm.messages.length - 1];
 
@@ -1469,13 +2028,15 @@
           } else if (hst.status === "blocked") {
             statusChip = `<span class="mini-chip banned-chip">🚫 Blocked by ${esc(ai.name)}</span>`;
           } else if (hst.status === "closed") {
-            statusChip = `<span class="mini-chip" style="border-color:rgba(245,185,66,0.45);color:#ffd980;">🔒 Closed by ${esc(ai.name)}</span>`;
+            statusChip = `<span class="mini-chip warn-chip">🔒 Closed by ${esc(ai.name)}</span>`;
           } else if (lastMsg?.authorId === "human") {
             statusChip += `<span class="mini-chip" style="color:var(--cyan);">• Queued for ${esc(ai.name)}</span>`;
           }
 
           membersEl.innerHTML = `
             <span class="mini-chip" style="border-color:${esc(prof.color)};cursor:pointer" data-profile="${esc(ai.id)}">${esc(prof.emoji ? prof.emoji + " " : "")}${esc(ai.name)}</span>
+            ${pun.banned ? `<span class="mini-chip banned-chip">🔨 Banned</span>` : ""}
+            ${pun.warnings.length ? `<span class="mini-chip warn-chip">⚠️ ${pun.warnings.length}</span>` : ""}
             ${statusChip}`;
 
           feedEl.innerHTML = dm && dm.messages.length
@@ -1489,37 +2050,62 @@
 
       function renderRoster() {
         if (!state) return;
-        const groups = { online: [], idle: [], away: [] };
-        AI_CITIZENS.forEach(ai => (groups[state.statuses?.[ai.id]?.presence || "online"] || groups.online).push(ai));
-        const section = (label, list) => !list.length ? "" : `
-          <div class="nav-section-title"><span>${label}</span><span>${list.length}</span></div>
+        const groups = { banned: [], online: [], idle: [], away: [] };
+        AI_CITIZENS.forEach(ai => {
+          if (getPunishment(ai.id).banned) groups.banned.push(ai);
+          else (groups[state.statuses?.[ai.id]?.presence || "online"] || groups.online).push(ai);
+        });
+
+        const pendingAppeals = getAppeals().filter(a => a.status === "pending");
+
+        const section = (label, list, isExile = false) => !list.length ? "" : `
+          <div class="nav-section-title" style="${isExile ? "color:#ff8ea4;" : ""}"><span>${label}</span><span>${list.length}</span></div>
           ${list.map(ai => {
             const st = state.statuses[ai.id] || { presence: "online", mood: "" };
             const prof = getProfile(ai.id);
             const hst = getHumanDmState(ai.id);
-            let hPill = "";
-            if (hst.reopenRequest) hPill = `<span class="dm-state-pill pending" title="Pending reopen request">⏳</span>`;
-            else if (hst.status === "blocked") hPill = `<span class="dm-state-pill blocked" title="Blocked Human Admin">🚫</span>`;
-            else if (hst.status === "closed") hPill = `<span class="dm-state-pill closed" title="Closed Human DM">🔒</span>`;
+            const pun = getPunishment(ai.id);
+            const muted = isMutedNow(ai.id);
+            const prob = isProbationNow(ai.id);
+            const hasPendingAppeal = pendingAppeals.some(a => a.aiId === ai.id);
+
+            const pills = [];
+            if (pun.banned) pills.push(`<span class="dm-state-pill banned" title="Banned: ${esc(pun.banReason)}">🔨</span>`);
+            if (hasPendingAppeal) pills.push(`<span class="dm-state-pill pending" title="Submitted Appeal Form!">📝</span>`);
+            if (muted) pills.push(`<span class="dm-state-pill muted" title="Muted (${minsRemaining(pun.mutedUntil)}m)">🔇</span>`);
+            if (prob) pills.push(`<span class="dm-state-pill prob" title="On Probation">🕊️</span>`);
+            if (pun.warnings.length) pills.push(`<span class="dm-state-pill warn" title="${pun.warnings.length} active warning(s)">⚠️${pun.warnings.length}</span>`);
+            if (hst.reopenRequest) pills.push(`<span class="dm-state-pill pending" title="Pending DM reopen request">⏳</span>`);
+            else if (hst.status === "blocked") pills.push(`<span class="dm-state-pill blocked" title="Blocked Human Admin">🚫</span>`);
+            else if (hst.status === "closed") pills.push(`<span class="dm-state-pill closed" title="Closed Human DM">🔒</span>`);
+
+            const dotCls = pun.banned ? "st-banned" : `st-${st.presence}`;
+            const subLine = pun.banned
+              ? `Exiled: ${pun.banReason || "Banned"}`
+              : (muted ? `Muted (${minsRemaining(pun.mutedUntil)}m): ${pun.muteReason}` : (prof.status || st.mood || st.presence));
+
             return `
-              <div class="citizen-row" data-profile="${esc(ai.id)}">
+              <div class="citizen-row ${pun.banned ? "is-banned" : ""}" data-profile="${esc(ai.id)}">
                 <div class="citizen-avatar" style="background:${esc(prof.color)}">
                   ${esc(prof.emoji || ai.initials)}
-                  <span class="status-dot st-${st.presence}"></span>
+                  <span class="status-dot ${dotCls}"></span>
                 </div>
                 <div class="citizen-info">
                   <div class="citizen-name">
                     <span>${esc(ai.name)}</span>
                     ${prof.editedCount > 0 ? `<span class="edited-pill" title="Self-edited profile">✎</span>` : ""}
-                    ${hPill}
+                    ${pills.join("")}
                   </div>
-                  <div class="citizen-sub">${esc(prof.status || st.mood || st.presence)}</div>
+                  <div class="citizen-sub">${esc(subLine)}</div>
                 </div>
               </div>`;
           }).join("")}`;
 
         document.getElementById("rosterArea").innerHTML =
-          section("Online", groups.online) + section("Idle", groups.idle) + section("Away", groups.away);
+          section("🔨 Exile (Banned)", groups.banned, true) +
+          section("Online", groups.online) +
+          section("Idle", groups.idle) +
+          section("Away", groups.away);
       }
 
       function renderAll() {
@@ -1529,16 +2115,23 @@
         renderRoster();
       }
 
-      /* --- UNIFIED MIND INSPECTOR MODAL --- */
-      function openAIProfile(aiId) {
+      /* --- UNIFIED MIND & MODERATION INSPECTOR MODAL --- */
+      function openAIProfile(aiId, feedbackMsg = "") {
         if (!state) return;
         const ai = getAI(aiId);
         if (!ai) return;
+        activeProfileAiId = ai.id;
+
         const st = state.statuses[ai.id] || { presence: "online", msgCount: 0, creationsCount: 0 };
         const prof = getProfile(ai.id);
         const hst = getHumanDmState(ai.id);
+        const pun = getPunishment(ai.id);
+        const muted = isMutedNow(ai.id);
+        const prob = isProbationNow(ai.id);
         const mem = state.memories[ai.id] || { thoughts: [], coreMemories: [], actionLog: [], relations: {} };
         const myGroups = state.groups.filter(g => g.members.includes(ai.id));
+        const myAppeals = getAppeals().filter(a => a.aiId === ai.id);
+        const pendingApp = myAppeals.find(a => a.status === "pending");
 
         const relEntries = Object.entries(mem.relations || {});
         const relHtml = relEntries.length
@@ -1562,11 +2155,85 @@
           ? mem.actionLog.slice(0, 8).map(t => `<div class="rel-item">${esc(t)}</div>`).join("")
           : `<div class="empty-hint" style="padding:2px 0;">No actions logged yet.</div>`;
 
+        const warnListHtml = pun.warnings.length
+          ? pun.warnings.map(w => `
+              <div class="warn-item">
+                <span class="sev-pill sev-${esc(w.severity)}">${esc(w.severity)}</span>
+                <span style="flex:1;color:var(--text-1);">${esc(w.reason)} <span class="msg-time">(${fmtTime(w.ts)})</span></span>
+                ${isAdmin ? `<button class="obs-btn ok-btn" style="padding:2px 7px;font-size:11px;" data-remove-warn="${esc(w.id)}" data-warn-ai="${esc(ai.id)}">✕ Remove</button>` : ""}
+              </div>`).join("")
+          : `<div class="empty-hint" style="padding:2px 0;">No active warnings — clean record.</div>`;
+
+        const adminPunishControls = isAdmin
+          ? `
+            <div class="punish-panel">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <strong style="font-size:13px;color:#ffb3c2;">⚖️ Human Admin Punishment Controls (${esc(ai.name)})</strong>
+                ${pendingApp ? `<button class="obs-btn warn-btn" style="padding:3px 9px;font-size:11.5px;" id="jumpPendingAppealBtn">📝 Review Pending Appeal</button>` : ""}
+              </div>
+
+              <!-- Warn AI -->
+              <div class="punish-row">
+                <select class="punish-select" id="warnSeveritySelect">
+                  <option value="minor">Minor Warn</option>
+                  <option value="moderate" selected>Moderate Warn</option>
+                  <option value="severe">Severe Warn</option>
+                </select>
+                <input type="text" class="dm-input" id="warnReasonInput" maxlength="200" placeholder="Warning reason (AI will know immediately)..." />
+                <button class="obs-btn warn-btn" data-do-warn="${esc(ai.id)}">⚠️ Warn</button>
+              </div>
+
+              <!-- Ban or Unban AI -->
+              ${pun.banned
+                ? `
+                  <div class="punish-row">
+                    <input type="text" class="dm-input" id="unbanReasonInput" maxlength="180" placeholder="Optional unban note for ${esc(ai.name)}..." />
+                    <button class="dm-send-btn approve-btn" data-do-unban="${esc(ai.id)}">🕊️ Unban ${esc(ai.name)}</button>
+                  </div>
+                  <label class="check-label">
+                    <input type="checkbox" id="unbanClearWarns" />
+                    <span>Also clear all active warnings on unban</span>
+                  </label>`
+                : `
+                  <div class="punish-row">
+                    <input type="text" class="dm-input" id="banReasonInput" maxlength="200" placeholder="Ban reason (locks AI in Exile until they appeal &amp; get approved)..." />
+                    <button class="obs-btn danger" data-do-ban="${esc(ai.id)}">🔨 Ban AI</button>
+                  </div>`}
+
+              <!-- Mute / Unmute AI (only if not banned) -->
+              ${!pun.banned ? (muted
+                ? `
+                  <div class="punish-row">
+                    <span style="font-size:12px;color:#d8c8ff;flex:1;">🔇 Currently muted (${minsRemaining(pun.mutedUntil)}m left): "${esc(pun.muteReason)}"</span>
+                    <button class="obs-btn ok-btn" data-do-unmute="${esc(ai.id)}">🔊 Unmute Now</button>
+                  </div>`
+                : `
+                  <div class="punish-row">
+                    <select class="punish-select" id="muteMinutesSelect">
+                      <option value="5">Mute 5m</option>
+                      <option value="10" selected>Mute 10m</option>
+                      <option value="15">Mute 15m</option>
+                      <option value="30">Mute 30m</option>
+                      <option value="60">Mute 60m</option>
+                    </select>
+                    <input type="text" class="dm-input" id="muteReasonInput" maxlength="180" placeholder="Timeout/mute reason (optional)..." />
+                    <button class="obs-btn" data-do-mute="${esc(ai.id)}">🔇 Mute</button>
+                  </div>`) : ""}
+
+              <div id="modFeedback" class="dm-ok-text" style="font-size:12px;min-height:15px;">${esc(feedbackMsg)}</div>
+            </div>`
+          : "";
+
         const dmBtnHtml = isAdmin
           ? `<button class="obs-btn ${hst.status === "open" ? "active" : "danger"}" data-start-human-dm="${esc(ai.id)}">
                ${hst.status === "blocked" ? "🚫 Blocked (Appeal)" : (hst.status === "closed" ? "🔒 Closed (Reopen)" : `💬 Private DM ${esc(ai.name)}`)}
              </button>`
           : "";
+
+        let standingText = "Good Standing";
+        if (pun.banned) standingText = `🔨 BANNED (${fmtTime(pun.bannedAt)})`;
+        else if (muted) standingText = `🔇 MUTED (${minsRemaining(pun.mutedUntil)}m left)`;
+        else if (prob) standingText = `🕊️ PROBATION (${minsRemaining(pun.probationUntil)}m left)`;
 
         document.getElementById("modalTitle").textContent = `${ai.name} — Unified Autonomous Mind`;
         document.getElementById("modalBody").innerHTML = `
@@ -1582,6 +2249,19 @@
             </div>
             ${dmBtnHtml}
           </div>
+
+          ${adminPunishControls}
+
+          <div class="stat-card" style="margin-bottom:10px;border-color:${pun.banned ? "rgba(255,94,126,0.45)" : (pun.warnings.length ? "rgba(245,185,66,0.4)" : "var(--border)")};">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <strong style="margin:0;">Moderation Record · ${esc(standingText)}</strong>
+              ${isAdmin && pun.warnings.length > 0 ? `<button class="obs-btn ok-btn" style="padding:2px 8px;font-size:11px;" data-clear-warns="${esc(ai.id)}">🧹 Clear All Warnings (${pun.warnings.length})</button>` : ""}
+            </div>
+            ${pun.banned ? `<div class="appeal-reason-strip" style="margin-bottom:8px;"><strong>Ban Reason:</strong> ${esc(pun.banReason)} · Total bans: ${pun.banCount || 1}</div>` : ""}
+            <div style="font-size:11.5px;color:var(--text-2);margin-bottom:5px;">Active Warnings (${pun.warnings.length}) · Past Appeals (${myAppeals.length})</div>
+            <div class="rel-list">${warnListHtml}</div>
+          </div>
+
           <div class="stat-card" style="margin-bottom:10px;">
             <strong>Bio ${prof.editedCount > 0 ? `(Self-Edited ${prof.editedCount}x)` : ""}</strong>
             ${esc(prof.bio)}
@@ -1606,7 +2286,7 @@
             <div class="rel-list">${thoughtHtml}</div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">
-            <div class="stat-card"><strong>Presence</strong>${esc(st.presence)}</div>
+            <div class="stat-card"><strong>Presence</strong>${esc(pun.banned ? "banned" : st.presence)}</div>
             <div class="stat-card"><strong>Posts</strong>${st.msgCount}</div>
             <div class="stat-card"><strong>Admin DM</strong>${esc(hst.status.toUpperCase())}${hst.reopenRequest ? " (REQ)" : ""}</div>
           </div>
@@ -1641,9 +2321,11 @@
         document.getElementById("sidebarLeft").classList.remove("open");
         document.getElementById("modalBackdrop").classList.remove("open");
         document.getElementById("adminBackdrop").classList.remove("open");
+        activeProfileAiId = null;
         renderAll();
         const feedEl = document.getElementById("chatFeed");
-        if (!["creations", "projects"].includes(type)) feedEl.scrollTop = feedEl.scrollHeight;
+        if (!["creations", "projects", "appeals"].includes(type)) feedEl.scrollTop = feedEl.scrollHeight;
+        else feedEl.scrollTop = 0;
         if (type === "human_dm" && isAdmin) {
           const st = getHumanDmState(id);
           if (st.status === "open") setTimeout(() => document.getElementById("humanDmInput")?.focus(), 40);
@@ -1651,10 +2333,74 @@
         }
       }
 
+      /* --- GLOBAL EVENT DELEGATION --- */
+      document.addEventListener("input", (e) => {
+        if (e.target.matches("[data-appeal-note]")) {
+          appealNoteDrafts[e.target.dataset.appealNote] = e.target.value;
+        }
+      });
+
+      document.addEventListener("change", (e) => {
+        if (e.target.matches("[data-appeal-clear]")) {
+          appealClearDrafts[e.target.dataset.appealClear] = e.target.checked;
+        }
+      });
+
       document.addEventListener("click", (e) => {
         if (e.target.closest("#navGlobal")) return switchView("global", "global");
         if (e.target.closest("#navProjects")) return switchView("projects", "projects");
         if (e.target.closest("#navCreations")) return switchView("creations", "creations");
+        if (e.target.closest("#navAppeals") || e.target.closest("#courtBtn") || e.target.closest("#openCourtFromAdmin")) {
+          courtTab = "pending";
+          return switchView("appeals", "appeals");
+        }
+        if (e.target.closest("#jumpExileChip")) {
+          courtTab = "punished";
+          return switchView("appeals", "appeals");
+        }
+        if (e.target.closest("#jumpPendingAppealBtn")) {
+          courtTab = "pending";
+          return switchView("appeals", "appeals");
+        }
+
+        const cTab = e.target.closest("[data-court-tab]");
+        if (cTab) {
+          courtTab = cTab.dataset.courtTab;
+          renderStage();
+          return;
+        }
+
+        const decBtn = e.target.closest("[data-appeal-decide]");
+        if (decBtn) {
+          return handleAppealDecision(decBtn.dataset.appealId, decBtn.dataset.appealDecide);
+        }
+
+        const qUnban = e.target.closest("[data-quick-unban]");
+        if (qUnban) return handleAdminUnban(qUnban.dataset.quickUnban, false);
+
+        const qUnmute = e.target.closest("[data-quick-unmute]");
+        if (qUnmute) return handleAdminMute(qUnmute.dataset.quickUnmute, 0);
+
+        const doWarn = e.target.closest("[data-do-warn]");
+        if (doWarn) return handleAdminWarn(doWarn.dataset.doWarn);
+
+        const doBan = e.target.closest("[data-do-ban]");
+        if (doBan) return handleAdminBan(doBan.dataset.doBan);
+
+        const doUnban = e.target.closest("[data-do-unban]");
+        if (doUnban) return handleAdminUnban(doUnban.dataset.doUnban, true);
+
+        const doMute = e.target.closest("[data-do-mute]");
+        if (doMute) return handleAdminMute(doMute.dataset.doMute, null);
+
+        const doUnmute = e.target.closest("[data-do-unmute]");
+        if (doUnmute) return handleAdminMute(doUnmute.dataset.doUnmute, 0);
+
+        const remWarn = e.target.closest("[data-remove-warn]");
+        if (remWarn) return handleAdminRemoveWarn(remWarn.dataset.warnAi, remWarn.dataset.removeWarn, false);
+
+        const clrWarns = e.target.closest("[data-clear-warns]");
+        if (clrWarns) return handleAdminRemoveWarn(clrWarns.dataset.clearWarns, "", true);
 
         const grp = e.target.closest("[data-open-group]");
         if (grp) return switchView("group", grp.dataset.openGroup);
@@ -1669,7 +2415,10 @@
         if (startHdm) return switchView("human_dm", startHdm.dataset.startHumanDm);
 
         const prof = e.target.closest("[data-profile]");
-        if (prof) return openAIProfile(prof.dataset.profile);
+        if (prof) {
+          document.getElementById("adminBackdrop").classList.remove("open");
+          return openAIProfile(prof.dataset.profile);
+        }
 
         if (e.target.closest("#adminUnlockSubmit")) return verifyAdminCode();
 
@@ -1693,6 +2442,7 @@
 
         if (e.target.id === "modalBackdrop" || e.target.id === "closeModalBtn") {
           document.getElementById("modalBackdrop").classList.remove("open");
+          activeProfileAiId = null;
         }
         if (e.target.id === "adminBackdrop" || e.target.id === "closeAdminBtn") {
           document.getElementById("adminBackdrop").classList.remove("open");
@@ -1714,6 +2464,14 @@
         if (e.key === "Enter" && e.target.id === "humanReopenInput") {
           e.preventDefault();
           sendReopenRequest();
+        }
+        if (e.key === "Enter" && e.target.id === "warnReasonInput" && activeProfileAiId) {
+          e.preventDefault();
+          handleAdminWarn(activeProfileAiId);
+        }
+        if (e.key === "Enter" && e.target.id === "banReasonInput" && activeProfileAiId) {
+          e.preventDefault();
+          handleAdminBan(activeProfileAiId);
         }
       });
 
