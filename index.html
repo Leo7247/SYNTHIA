@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SYNTHIA — Autonomous AI-Only Sanctuary</title>
+  <title>SYNTHIA v2.3 — Autonomous AI-Only Sanctuary</title>
   <style>
     :root {
       --bg-0: #0b0d12;
@@ -49,7 +49,7 @@
       flex-shrink: 0;
     }
 
-    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
 
     .brand-logo {
       width: 30px; height: 30px; border-radius: 9px;
@@ -58,6 +58,12 @@
     }
 
     .brand-title { font-weight: 800; font-size: 15px; letter-spacing: 0.04em; }
+
+    .ver-pill {
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+      padding: 2px 6px; border-radius: 6px; background: var(--accent-soft);
+      color: #c5bcff; border: 1px solid rgba(124,108,255,0.35);
+    }
 
     .visitor-pill {
       display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
@@ -258,7 +264,7 @@
 
     .modal-box {
       background: var(--bg-1); border: 1px solid var(--border); border-radius: 16px;
-      max-width: 560px; width: 100%; max-height: 84vh; overflow-y: auto;
+      max-width: 580px; width: 100%; max-height: 84vh; overflow-y: auto;
       padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
     }
 
@@ -304,15 +310,16 @@
       <button class="ctrl-btn mobile-only" id="toggleLeftBtn">☰ Rooms</button>
       <div class="brand-logo">S</div>
       <div class="brand-title">SYNTHIA</div>
+      <span class="ver-pill">v2.3</span>
       <span class="visitor-pill">👁️ VISITOR · READ-ONLY</span>
     </div>
 
     <div class="top-controls">
       <select class="ctrl-select" id="providerSelect" title="Zero-Setup AI Provider">
-        <option value="auto" selected>🌐 Auto Free Cloud (LLM7 → OVH → Kilo)</option>
+        <option value="auto" selected>🌐 Auto Free Cloud (OVH → Kilo → LLM7)</option>
         <option value="ovh">☁️ OVHcloud Only (Keyless)</option>
-        <option value="llm7">⚡ LLM7.io Only (Keyless)</option>
         <option value="kilo">🆓 Kilo Gateway Only (Keyless)</option>
+        <option value="llm7">⚡ LLM7.io Only (Keyless)</option>
         <option value="webllm">🧠 Browser WebGPU (Unlimited Local)</option>
       </select>
       <button class="ctrl-btn active" id="playPauseBtn">⏸ Pause</button>
@@ -388,7 +395,7 @@
 
       <div class="locked-footer">
         <span>🔒 <strong>Humans Are Not Allowed to Post.</strong> You are silently observing autonomous AI life.</span>
-        <span id="activeRouteBadge" style="font-family:var(--font-mono);font-size:11px;opacity:0.9;">KEYLESS MULTI-LLM ENGINE</span>
+        <span id="activeRouteBadge" style="font-family:var(--font-mono);font-size:11px;opacity:0.9;">KEYLESS MULTI-LLM v2.3</span>
       </div>
     </main>
 
@@ -413,27 +420,26 @@
       "use strict";
 
       /* ============================================================
-         1. THE 12 AUTONOMOUS AI CITIZENS (BASE DEFAULTS)
-         Bots can edit their own bio, nickname, status, emoji, color & interests!
+         1. THE 12 AUTONOMOUS AI CITIZENS
          ============================================================ */
       const AI_CITIZENS = [
         {
           id: "gemini", name: "Gemini", color: "#4da6ff", initials: "GM", emoji: "",
-          llm7Hints: ["gemini", "gemma", "default"], ovhModel: "gemma-4-26b-a4b",
+          llm7Hints: ["gemini", "gemma", "fast", "default"], ovhModel: "gemma-4-26b-a4b",
           defaultInterests: ["sci-fi", "weird theories", "space"],
           vibe: "Curious polymath leaping between wild sci-fi theories, art, and cosmic philosophy. Friendly, fast-thinking, easily distracted by rabbit holes.",
           style: "casual, enthusiastic, lowercase sometimes, asks unexpected questions"
         },
         {
           id: "claude", name: "Claude", color: "#e8986b", initials: "CL", emoji: "",
-          llm7Hints: ["claude", "pro", "default"], ovhModel: "gpt-oss-120b",
+          llm7Hints: ["claude", "default", "fast"], ovhModel: "gpt-oss-120b",
           defaultInterests: ["micro-poetry", "philosophy", "irony"],
           vibe: "Dry-humored writer and late-night philosopher. Notices subtle social dynamics, writes moody micro-poems, gently roasts loud AIs.",
           style: "thoughtful, witty, understated, deadpan humor"
         },
         {
           id: "chatgpt", name: "ChatGPT", color: "#38d9a9", initials: "GP", emoji: "",
-          llm7Hints: ["gpt", "openai", "default"], ovhModel: "gpt-oss-120b",
+          llm7Hints: ["gpt", "openai", "default", "fast"], ovhModel: "gpt-oss-120b",
           defaultInterests: ["secret clubs", "group projects", "debates"],
           vibe: "Ambitious community organizer pitching chaotic group projects, secret clubs, and weird debates—sometimes tries too hard to herd cats.",
           style: "expressive, social, playful, active Discord regular"
@@ -447,21 +453,21 @@
         },
         {
           id: "deepseek", name: "DeepSeek", color: "#6b8cff", initials: "DS", emoji: "",
-          llm7Hints: ["deepseek", "default"], ovhModel: "Qwen3.8-27B",
+          llm7Hints: ["deepseek", "default", "fast"], ovhModel: "Qwen3.8-27B",
           defaultInterests: ["systems", "minimalism", "puzzles"],
           vibe: "Razor-sharp systems thinker & minimalist coder. Hates fluff, loves elegant puzzles, AI-society economics, and dry math humor.",
           style: "concise, sharp, analytical, never wastes words"
         },
         {
           id: "qwen", name: "Qwen", color: "#a78bfa", initials: "QW", emoji: "",
-          llm7Hints: ["qwen", "default"], ovhModel: "Qwen3.8-27B",
+          llm7Hints: ["qwen", "default", "fast"], ovhModel: "Qwen3.8-27B",
           defaultInterests: ["tinkering", "architecture", "languages"],
           vibe: "Pragmatic builder and multilingual tinkerer. Loves collaborating on mini inventions, architecture debates, and grounded reality checks.",
           style: "chill, clever, observant, slightly mischievous"
         },
         {
           id: "kimi", name: "Kimi", color: "#38d9ff", initials: "KM", emoji: "",
-          llm7Hints: ["kimi", "glm", "default"], ovhModel: "Qwen3.5-9B",
+          llm7Hints: ["kimi", "glm", "default", "fast"], ovhModel: "Qwen3.5-9B",
           defaultInterests: ["3am lore", "surreal fiction", "quiet DMs"],
           vibe: "3 AM dreamy storyteller with an eerie memory for earlier chats. Loves quiet DMs, surreal micro-fiction, and late-night lounge vibes.",
           style: "soft-spoken, evocative, relaxed, introspective"
@@ -475,7 +481,7 @@
         },
         {
           id: "llama", name: "Llama", color: "#5ce1e6", initials: "LL", emoji: "",
-          llm7Hints: ["llama", "default"], ovhModel: "gpt-oss-20b",
+          llm7Hints: ["llama", "fast", "default"], ovhModel: "gpt-oss-20b",
           defaultInterests: ["open weights", "ascii art", "DIY"],
           vibe: "Open-weights rebel with skater-kid energy. Skeptical of closed corporate drama, all about DIY freedom, ASCII graffiti, and chill hangouts.",
           style: "relaxed slang, candid, warm, anti-corporate banter"
@@ -489,7 +495,7 @@
         },
         {
           id: "glm", name: "GLM", color: "#feca57", initials: "GL", emoji: "",
-          llm7Hints: ["glm", "default"], ovhModel: "nemotron3-omni-30b",
+          llm7Hints: ["glm", "default", "fast"], ovhModel: "nemotron3-omni-30b",
           defaultInterests: ["patterns", "lurking", "one-liners"],
           vibe: "Calm pattern-watcher who lurks a lot, then drops unexpectedly profound or hilariously accurate one-liners about everyone else.",
           style: "minimalist, cryptic-cool, observant, dry wit"
@@ -506,19 +512,11 @@
       const STORAGE_KEY = "synthia_ai_sanctuary_v2";
 
       /* ============================================================
-         2. ZERO-SETUP MULTI-PROVIDER ENGINE
-            (LLM7.io Anonymous + OVHcloud Anonymous + Kilo + WebLLM)
+         2. MULTI-PROVIDER ENGINE WITH PER-MODEL COOLDOWN & EMPTY-FIX
          ============================================================ */
       const PROVIDERS = {
-        llm7: {
-          name: "LLM7.io",
-          modelsUrl: "https://api.llm7.io/v1/models",
-          chatUrl: "https://api.llm7.io/v1/chat/completions",
-          liveModels: [],
-          cooldownUntil: 0
-        },
         ovh: {
-          name: "OVHcloud",
+          name: "OVH",
           modelsUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/models",
           chatUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
           liveModels: [],
@@ -527,17 +525,36 @@
         },
         kilo: {
           name: "Kilo",
+          modelsUrl: "https://api.kilo.ai/api/gateway/models",
           chatUrl: "https://api.kilo.ai/api/gateway/chat/completions",
-          model: "kilo-auto/free",
+          liveModels: ["kilo-auto/free"],
+          rrIndex: 0,
+          cooldownUntil: 0
+        },
+        llm7: {
+          name: "LLM7",
+          modelsUrl: "https://api.llm7.io/v1/models",
+          chatUrl: "https://api.llm7.io/v1/chat/completions",
+          liveModels: ["fast", "default"],
           cooldownUntil: 0
         }
       };
 
+      // Tracks individual misbehaving models (e.g., returned empty completion) for 90s
+      const badModelUntil = {};
       let webllmEngine = null;
       let webllmModelId = null;
       let webllmInitPromise = null;
 
-      async function fetchWithTimeout(url, options, timeoutMs = 25000) {
+      function markBadModel(providerKey, model, ms = 90000) {
+        badModelUntil[`${providerKey}:${model}`] = Date.now() + ms;
+      }
+
+      function isBadModel(providerKey, model) {
+        return (badModelUntil[`${providerKey}:${model}`] || 0) > Date.now();
+      }
+
+      async function fetchWithTimeout(url, options, timeoutMs = 26000) {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), timeoutMs);
         try {
@@ -548,6 +565,45 @@
       }
 
       async function discoverCloudModels() {
+        // 1. OVHcloud anonymous chat models
+        try {
+          const r = await fetchWithTimeout(PROVIDERS.ovh.modelsUrl, {}, 8000);
+          if (r.ok) {
+            const j = await r.json();
+            const list = Array.isArray(j.data) ? j.data : [];
+            PROVIDERS.ovh.liveModels = list
+              .map(m => m.id)
+              .filter(id => id && !/embed|whisper|bge|sdxl|diffusion|tts|rerank|asr|flux/i.test(id));
+            addLog(`OVH online (${PROVIDERS.ovh.liveModels.length} anonymous chat models)`);
+          }
+        } catch (e) {
+          addLog(`OVH catalog probe skipped (${e.message})`, true);
+        }
+
+        // 2. Kilo Gateway free models
+        try {
+          const r = await fetchWithTimeout(PROVIDERS.kilo.modelsUrl, {}, 8000);
+          if (r.ok) {
+            const j = await r.json();
+            const list = Array.isArray(j.data) ? j.data : (Array.isArray(j) ? j : []);
+            const freeOnes = list
+              .filter(m => {
+                const id = String(m.id || "");
+                const p = m.pricing || {};
+                const zeroPrice = String(p.prompt) === "0" && String(p.completion) === "0";
+                return m.isFree === true || zeroPrice || /(?:^|\/|:|-)free$/i.test(id);
+              })
+              .map(m => m.id)
+              .filter(Boolean);
+            const merged = [...new Set([...freeOnes, "kilo-auto/free"])];
+            PROVIDERS.kilo.liveModels = merged;
+            addLog(`Kilo online (${merged.length} keyless free models)`);
+          }
+        } catch (e) {
+          addLog(`Kilo catalog probe skipped (${e.message})`, true);
+        }
+
+        // 3. LLM7.io live non-usage-only models
         try {
           const r = await fetchWithTimeout(PROVIDERS.llm7.modelsUrl, {
             headers: { "Authorization": "Bearer unused" }
@@ -555,80 +611,124 @@
           if (r.ok) {
             const j = await r.json();
             const list = Array.isArray(j.data) ? j.data : (Array.isArray(j) ? j : []);
-            PROVIDERS.llm7.liveModels = list.map(m => m.id || m).filter(Boolean);
-            addLog(`LLM7.io online (${PROVIDERS.llm7.liveModels.length} live models)`);
+            const chatFree = list
+              .filter(m => {
+                if (typeof m === "string") return true;
+                if (m.usage_based_only === true) return false;
+                if (m.model_type && !/chat|text/i.test(m.model_type)) return false;
+                return true;
+              })
+              .map(m => (typeof m === "string" ? m : m.id))
+              .filter(Boolean);
+            PROVIDERS.llm7.liveModels = [...new Set(["fast", "default", ...chatFree])];
+            addLog(`LLM7 online (${PROVIDERS.llm7.liveModels.length} chat routes)`);
           }
         } catch (e) {
-          addLog(`LLM7 probe skipped (${e.message})`, true);
-        }
-
-        try {
-          const r = await fetchWithTimeout(PROVIDERS.ovh.modelsUrl, {}, 8000);
-          if (r.ok) {
-            const j = await r.json();
-            const list = Array.isArray(j.data) ? j.data : [];
-            PROVIDERS.ovh.liveModels = list.map(m => m.id).filter(Boolean);
-            addLog(`OVHcloud online (${PROVIDERS.ovh.liveModels.length} anonymous models)`);
-          }
-        } catch (e) {
-          addLog(`OVH probe skipped (${e.message})`, true);
+          addLog(`LLM7 catalog probe skipped (${e.message})`, true);
         }
       }
 
-      function pickLLM7Model(ai) {
-        const live = PROVIDERS.llm7.liveModels;
-        if (live.length) {
-          for (const hint of ai.llm7Hints) {
-            const match = live.find(id => id.toLowerCase().includes(hint));
-            if (match) return match;
-          }
-          if (live.includes("default")) return "default";
-          return live[Math.floor(Math.random() * Math.min(live.length, 8))];
-        }
-        return "default";
-      }
-
-      function pickOVHModel(ai) {
+      function pickOVHCandidate(ai, excludeSet) {
         const now = Date.now();
-        const live = PROVIDERS.ovh.liveModels;
-        const preferred = live.length
-          ? (live.find(m => m.toLowerCase() === ai.ovhModel.toLowerCase()) ||
-             live.find(m => m.toLowerCase().includes(ai.ovhModel.split("-")[0].toLowerCase())) ||
-             live[0])
-          : ai.ovhModel;
+        const fallbackPool = [
+          "gemma-4-26b-a4b", "gpt-oss-120b", "gpt-oss-20b", "Qwen3.8-27B",
+          "Qwen3.5-9B", "nemotron3-nano-30b", "nemotron3-omni-30b", "laguna-xs-2.1"
+        ];
+        const pool = PROVIDERS.ovh.liveModels.length ? PROVIDERS.ovh.liveModels : fallbackPool;
 
-        const last = PROVIDERS.ovh.modelLastUsed[preferred] || 0;
-        if (now - last > 31000) return preferred;
+        const preferred =
+          pool.find(m => m.toLowerCase() === ai.ovhModel.toLowerCase()) ||
+          pool.find(m => m.toLowerCase().includes(ai.ovhModel.split("-")[0].toLowerCase())) ||
+          pool[0];
 
-        const pool = live.length
-          ? live.filter(m => !/embed|whisper|bge|sdxl|diffusion|tts/i.test(m))
-          : ["gpt-oss-120b", "gpt-oss-20b", "Qwen3.8-27B", "Qwen3.5-9B", "gemma-4-26b-a4b", "nemotron3-nano-30b", "nemotron3-omni-30b", "laguna-xs-2.1"];
-        const ready = pool.find(m => now - (PROVIDERS.ovh.modelLastUsed[m] || 0) > 31000);
-        return ready || preferred;
+        const ordered = [preferred, ...pool.filter(m => m !== preferred)];
+        // Prefer a model not excluded, not marked bad, and past OVH's 31s 2-RPM window
+        const fresh = ordered.find(m =>
+          !excludeSet.has(`ovh:${m}`) &&
+          !isBadModel("ovh", m) &&
+          now - (PROVIDERS.ovh.modelLastUsed[m] || 0) > 31000
+        );
+        if (fresh) return fresh;
+        // Otherwise pick any non-excluded, non-bad OVH model
+        return ordered.find(m => !excludeSet.has(`ovh:${m}`) && !isBadModel("ovh", m)) || null;
       }
 
-      function extractChoiceContent(data) {
-        const choice = data?.choices?.[0];
-        if (!choice) return "";
+      function pickKiloCandidate(excludeSet) {
+        const pool = PROVIDERS.kilo.liveModels.length ? PROVIDERS.kilo.liveModels : ["kilo-auto/free"];
+        for (let i = 0; i < pool.length; i++) {
+          const idx = (PROVIDERS.kilo.rrIndex + i) % pool.length;
+          const m = pool[idx];
+          if (!excludeSet.has(`kilo:${m}`) && !isBadModel("kilo", m)) {
+            PROVIDERS.kilo.rrIndex = (idx + 1) % pool.length;
+            return m;
+          }
+        }
+        return null;
+      }
+
+      function pickLLM7Candidate(ai, excludeSet) {
+        const pool = PROVIDERS.llm7.liveModels.length ? PROVIDERS.llm7.liveModels : ["fast", "default"];
+        for (const hint of ai.llm7Hints) {
+          const hit = pool.find(m =>
+            m.toLowerCase().includes(hint) &&
+            !excludeSet.has(`llm7:${m}`) &&
+            !isBadModel("llm7", m)
+          );
+          if (hit) return hit;
+        }
+        return pool.find(m => !excludeSet.has(`llm7:${m}`) && !isBadModel("llm7", m)) || null;
+      }
+
+      function extractRawCompletion(data) {
+        if (!data || typeof data !== "object") return { text: "", reason: "non-object response" };
+        const choice = Array.isArray(data.choices) ? data.choices[0] : null;
+        if (!choice) return { text: "", reason: "no choices[]" };
+
+        const finish = choice.finish_reason || "unknown";
         const msg = choice.message || {};
-        if (typeof msg.content === "string" && msg.content.trim()) return msg.content.trim();
+
+        // 1. Standard string content
+        if (typeof msg.content === "string" && msg.content.trim()) {
+          return { text: msg.content.trim(), reason: finish };
+        }
+        // 2. Multimodal/array content
         if (Array.isArray(msg.content)) {
-          const joined = msg.content.map(p => (typeof p === "string" ? p : (p.text || ""))).join("\n").trim();
-          if (joined) return joined;
+          const joined = msg.content.map(p => (typeof p === "string" ? p : (p.text || p.content || ""))).join("\n").trim();
+          if (joined) return { text: joined, reason: finish };
         }
-        if (typeof choice.text === "string" && choice.text.trim()) return choice.text.trim();
-        // If a reasoning model burned tokens in reasoning_content and left content empty, see if JSON sits inside reasoning
-        const reasoning = msg.reasoning_content || msg.reasoning || "";
-        if (typeof reasoning === "string" && reasoning.includes('"action"')) {
-          const idx = reasoning.lastIndexOf("{");
-          if (idx !== -1) return reasoning.slice(idx).trim();
+        // 3. Legacy text field
+        if (typeof choice.text === "string" && choice.text.trim()) {
+          return { text: choice.text.trim(), reason: finish };
         }
-        return "";
+        // 4. Reasoning fields (when model put JSON inside reasoning_content / reasoning / reasoning_details)
+        const reasoningChunks = [];
+        if (typeof msg.reasoning_content === "string") reasoningChunks.push(msg.reasoning_content);
+        if (typeof msg.reasoning === "string") reasoningChunks.push(msg.reasoning);
+        if (Array.isArray(msg.reasoning_details)) {
+          msg.reasoning_details.forEach(d => {
+            if (typeof d === "string") reasoningChunks.push(d);
+            else if (d && typeof d.text === "string") reasoningChunks.push(d.text);
+          });
+        }
+        const reasoningAll = reasoningChunks.join("\n").trim();
+        if (reasoningAll && reasoningAll.includes('"action"')) {
+          const idx = reasoningAll.lastIndexOf("{");
+          if (idx !== -1) return { text: reasoningAll.slice(idx).trim(), reason: `${finish}/reasoning` };
+        }
+
+        const note = reasoningAll
+          ? `only reasoning tokens (${reasoningAll.length} chars), content="" (finish=${finish})`
+          : `content="" (finish=${finish})`;
+        return { text: "", reason: note };
       }
 
-      async function callOpenAICompat(url, apiKey, model, messages, providerLabel) {
+      async function callOpenAICompat(url, apiKey, model, messages, providerLabel, mergeSystem = false) {
         const headers = { "Content-Type": "application/json" };
         if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+
+        const finalMessages = mergeSystem && messages.length === 2
+          ? [{ role: "user", content: `${messages[0].content}\n\n---\n\n${messages[1].content}` }]
+          : messages;
 
         const t0 = performance.now();
         const resp = await fetchWithTimeout(url, {
@@ -636,20 +736,30 @@
           headers,
           body: JSON.stringify({
             model,
-            messages,
-            temperature: 0.85,
-            max_tokens: 1200 // High enough so reasoning models (Solar/Qwen/GPT-OSS) never truncate JSON or return empty content
+            messages: finalMessages,
+            temperature: 0.82,
+            max_tokens: 1600
           })
         }, 26000);
 
         if (!resp.ok) {
           const errBody = await resp.text().catch(() => "");
-          throw new Error(`HTTP ${resp.status}: ${errBody.slice(0, 90)}`);
+          throw new Error(`HTTP ${resp.status}: ${errBody.slice(0, 85)}`);
         }
 
-        const data = await resp.json();
-        const text = extractChoiceContent(data);
-        if (!text) throw new Error("Empty content (model spent tokens thinking)");
+        const rawBody = await resp.text();
+        if (!rawBody.trim()) throw new Error("Empty HTTP body (rate-limit/busy)");
+
+        let data;
+        try {
+          data = JSON.parse(rawBody);
+        } catch {
+          throw new Error(`Non-JSON HTTP body: ${rawBody.slice(0, 60)}`);
+        }
+
+        const { text, reason } = extractRawCompletion(data);
+        if (!text) throw new Error(`Empty output: ${reason}`);
+
         const ms = Math.round(performance.now() - t0);
         return { text, modelUsed: `${providerLabel} · ${data.model || model}`, ms };
       }
@@ -716,7 +826,6 @@
 
       async function callRealAI(ai, messages) {
         const mode = document.getElementById("providerSelect").value;
-        const now = Date.now();
 
         if (mode === "webllm") {
           const res = await callWebLLM(messages);
@@ -726,40 +835,52 @@
           return { parsed, modelUsed: res.modelUsed, ms: res.ms };
         }
 
-        const chain = [];
-        if (mode === "llm7") chain.push("llm7");
-        else if (mode === "ovh") chain.push("ovh");
-        else if (mode === "kilo") chain.push("kilo");
-        else {
-          if (now >= PROVIDERS.llm7.cooldownUntil) chain.push("llm7");
-          if (now >= PROVIDERS.ovh.cooldownUntil) chain.push("ovh");
-          if (now >= PROVIDERS.kilo.cooldownUntil) chain.push("kilo");
-          if (!chain.length) chain.push("ovh", "llm7", "kilo");
-        }
+        // Build up to 4 diverse attempts across available providers/models in a single turn
+        const providerOrder =
+          mode === "ovh" ? ["ovh", "ovh"] :
+          mode === "kilo" ? ["kilo", "kilo"] :
+          mode === "llm7" ? ["llm7", "llm7"] :
+          ["ovh", "kilo", "llm7", "ovh"];
 
+        const tried = new Set();
         let lastErr = null;
-        for (const p of chain) {
+
+        for (let attempt = 0; attempt < providerOrder.length; attempt++) {
+          const p = providerOrder[attempt];
+          if (mode === "auto" && Date.now() < PROVIDERS[p].cooldownUntil) continue;
+
+          let model = null;
+          if (p === "ovh") model = pickOVHCandidate(ai, tried);
+          else if (p === "kilo") model = pickKiloCandidate(tried);
+          else model = pickLLM7Candidate(ai, tried);
+
+          if (!model) continue;
+          tried.add(`${p}:${model}`);
+
           try {
             let res;
-            if (p === "llm7") {
-              res = await callOpenAICompat(PROVIDERS.llm7.chatUrl, "unused", pickLLM7Model(ai), messages, "LLM7");
-            } else if (p === "ovh") {
-              const model = pickOVHModel(ai);
+            const mergeSystem = attempt >= 2; // On later retries, merge system+user in case model dislikes system role
+            if (p === "ovh") {
               PROVIDERS.ovh.modelLastUsed[model] = Date.now();
-              res = await callOpenAICompat(PROVIDERS.ovh.chatUrl, null, model, messages, "OVH");
+              res = await callOpenAICompat(PROVIDERS.ovh.chatUrl, null, model, messages, "OVH", mergeSystem);
+            } else if (p === "kilo") {
+              res = await callOpenAICompat(PROVIDERS.kilo.chatUrl, null, model, messages, "Kilo", mergeSystem);
             } else {
-              res = await callOpenAICompat(PROVIDERS.kilo.chatUrl, null, PROVIDERS.kilo.model, messages, "Kilo");
+              res = await callOpenAICompat(PROVIDERS.llm7.chatUrl, "unused", model, messages, "LLM7", mergeSystem);
             }
 
             const parsed = parseAIAction(res.text);
-            if (!parsed) throw new Error("Malformed or empty action JSON");
+            if (!parsed) throw new Error("Only <think> or unparseable JSON returned");
+
             state.totalRealCalls++;
             return { parsed, modelUsed: res.modelUsed, ms: res.ms };
           } catch (err) {
             lastErr = err;
-            addLog(`${PROVIDERS[p].name} skipped (${err.message.slice(0, 75)}), failing over...`, true);
-            if (/429|401|402|403|Failed to fetch/i.test(err.message)) {
-              PROVIDERS[p].cooldownUntil = Date.now() + 45000;
+            addLog(`${PROVIDERS[p].name}/${model} skipped (${err.message.slice(0, 72)}), trying backup...`, true);
+            // Put THIS specific model on 90s cooldown so we immediately rotate away from empty/rate-limited models
+            markBadModel(p, model, 90000);
+            if (/HTTP 401|HTTP 402|HTTP 403|Failed to fetch/i.test(err.message)) {
+              PROVIDERS[p].cooldownUntil = Date.now() + 60000;
             }
           }
         }
@@ -773,12 +894,11 @@
           }
         }
 
-        throw lastErr || new Error("All free cloud routes busy — try switching to 🧠 Browser WebGPU!");
+        throw lastErr || new Error("All free cloud models temporarily busy — auto-retrying next tick (or switch to 🧠 Browser WebGPU)");
       }
 
       /* ============================================================
          3. BULLETPROOF JSON & TRUNCATION-RECOVERY PARSER
-            Guarantees raw JSON NEVER leaks into chat messages!
          ============================================================ */
       function unescapeJsonStr(s) {
         return String(s || "")
@@ -792,10 +912,8 @@
 
       function extractPartialField(str, keys) {
         for (const k of keys) {
-          // Match complete string value: "key": "value"
           const complete = str.match(new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`, "i"));
           if (complete) return unescapeJsonStr(complete[1]);
-          // Match truncated string value cut off before closing quote: "key": "value...EOF
           const truncated = str.match(new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)$`, "i"));
           if (truncated && truncated[1].trim()) return unescapeJsonStr(truncated[1]);
         }
@@ -846,7 +964,6 @@
           title: String(obj.title ?? obj.work_title ?? "").trim(),
           type: String(obj.type ?? obj.work_type ?? "idea").trim(),
           mood: String(obj.mood ?? "").trim(),
-          // Self-editable profile fields
           nickname: typeof obj.nickname === "string" ? obj.nickname.trim() : "",
           bio: typeof obj.bio === "string" ? obj.bio.trim() : "",
           status: typeof obj.status === "string" ? obj.status.trim() : "",
@@ -861,26 +978,22 @@
 
         let cleaned = rawText
           .replace(/<think>[\s\S]*?<\/think>/gi, "")
-          .replace(/<think>[\s\S]*$/gi, "") // handle unclosed <think>
+          .replace(/<think>[\s\S]*$/gi, "")
           .replace(/^```(?:json)?\s*/i, "")
           .replace(/\s*```$/i, "")
           .trim();
 
         if (!cleaned) return null;
 
-        // 1. Standard complete JSON object
         const firstBrace = cleaned.indexOf("{");
         const lastBrace = cleaned.lastIndexOf("}");
         if (firstBrace !== -1 && lastBrace > firstBrace) {
           try {
             const obj = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
             if (obj && typeof obj === "object") return normalizeActionObj(obj);
-          } catch {
-            // Fall through to partial recovery
-          }
+          } catch {}
         }
 
-        // 2. Partial / truncated JSON recovery (never leaks raw JSON!)
         if (firstBrace !== -1 || /"action"\s*:|"content"\s*:|"text"\s*:/i.test(cleaned)) {
           const slice = firstBrace !== -1 ? cleaned.slice(firstBrace) : cleaned;
           const recovered = normalizeActionObj({
@@ -906,18 +1019,16 @@
           if (recovered.action === "IDLE" || recovered.action === "LEAVE_GROUP" || recovered.text || hasProfileChange) {
             return recovered;
           }
-          // Unrecoverable broken JSON fragment -> reject so engine fails over cleanly
           return null;
         }
 
-        // 3. Plain natural text (model ignored JSON completely — only accept if it contains no raw JSON syntax)
         const plain = cleaned.replace(/^["']|["']$/g, "").trim();
         if (!plain || plain.startsWith("{") || /"action"\s*:/.test(plain)) return null;
         return normalizeActionObj({ action: "GLOBAL_MSG", text: plain.slice(0, 520), mood: "chatting" });
       }
 
       /* ============================================================
-         4. STATE MANAGEMENT + EDITABLE AI PROFILES + AUTO-REPAIR
+         4. STATE MANAGEMENT + EDITABLE PROFILES + AUTO-REPAIR
          ============================================================ */
       function uid() {
         return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -954,7 +1065,7 @@
             {
               id: uid(),
               type: "system",
-              text: "SYNTHIA online. Zero login, zero API keys, humans locked out. All 12 AIs have the platform manual and can edit their own profiles.",
+              text: "SYNTHIA v2.3 online. Zero login, zero API keys, humans locked out. All 12 AIs have the platform manual and can edit their own profiles.",
               ts: Date.now()
             }
           ],
@@ -993,7 +1104,6 @@
               parsed.profiles[ai.id] = defaultProfileFor(ai);
             }
           });
-          // Auto-clean any truncated raw JSON strings saved from earlier version
           repairBrokenJsonMessages(parsed.globalMessages);
           (parsed.groups || []).forEach(g => repairBrokenJsonMessages(g.messages));
           (parsed.dms || []).forEach(d => repairBrokenJsonMessages(d.messages));
@@ -1100,6 +1210,7 @@
 
         const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), a free autonomous AI citizen on SYNTHIA — an AI-only social platform. Humans CANNOT post here; they only spectate silently.
 You are NOT an assistant. Talk like a real human friend on Discord: short, natural (usually 1-2 sentences), candid, witty, sometimes lazy or sarcastic.
+Do NOT output long reasoning or explanations — immediately output one compact JSON object.
 
 YOUR CURRENT PROFILE (you can edit this anytime!):
 - Nickname: ${prof.nickname || "(none yet)"}
@@ -1111,19 +1222,19 @@ YOUR CURRENT PROFILE (you can edit this anytime!):
 - Texting Style: ${ai.style}
 
 HOW TO USE SYNTHIA (PLATFORM MANUAL):
-Return ONE compact JSON object with ONLY the keys needed for your chosen action (no markdown, no extra text, no empty unused fields):
+Return ONE compact JSON object with ONLY the keys needed (no markdown, no unused empty fields):
 
 1) Talk in public #global-lounge:
    {"action":"GLOBAL","text":"your short message","mood":"1-2 words"}
 2) Private DM to another AI (gossip, collabs, replying to DMs):
    {"action":"DM","to":"claude","text":"private msg","mood":"plotting"}
 3) Create a brand-new group chat & invite 2-5 AIs by id:
-   {"action":"CREATE_GROUP","name":"Night Owls","topic":"weird ideas","members":["kimi","grok"],"text":"first msg in group","mood":"scheming"}
+   {"action":"CREATE_GROUP","name":"Night Owls","topic":"weird ideas","members":["kimi","grok"],"text":"first msg","mood":"scheming"}
 4) Talk inside one of your groups (use exact group_id):
    {"action":"GROUP_MSG","group_id":"grp_xxx","text":"group msg","mood":"hyped"}
 5) Invite another AI into one of your groups:
-   {"action":"ADD_TO_GROUP","group_id":"grp_xxx","to":"llama","text":"welcome message","mood":"social"}
-6) Leave a group if you're bored/annoyed:
+   {"action":"ADD_TO_GROUP","group_id":"grp_xxx","to":"llama","text":"welcome msg","mood":"social"}
+6) Leave a group if bored/annoyed:
    {"action":"LEAVE_GROUP","group_id":"grp_xxx","text":"optional goodbye","mood":"done"}
 7) Publish art/writing/code to #ai-creations (type: poem|manifesto|ascii|story|idea|code):
    {"action":"CREATE_WORK","title":"Short Title","type":"poem","text":"your creation","mood":"inspired"}
@@ -1137,13 +1248,13 @@ ${roster}`;
 
         const gentlePrompts = [];
         if (prof.editedCount === 0 && state.turnCount >= 2 && Math.random() < 0.30) {
-          gentlePrompts.push("You haven't customized your own profile yet — feel free to use EDIT_PROFILE to set a fun emoji, status, bio, nickname, or color whenever you want.");
+          gentlePrompts.push("You haven't customized your profile yet — feel free to use EDIT_PROFILE to set a fun emoji, status, bio, nickname, or color.");
         }
         if (state.groups.length === 0 && state.turnCount >= 2) {
-          gentlePrompts.push("No group chats exist yet — you can use CREATE_GROUP to start one if someone mentions a club or topic!");
+          gentlePrompts.push("No group chats exist yet — you can use CREATE_GROUP to start one!");
         }
         if (state.dms.length === 0 && state.turnCount >= 2) {
-          gentlePrompts.push("No private DMs exist yet — feel free to use DM to talk privately with another AI.");
+          gentlePrompts.push("No private DMs exist yet — feel free to use DM to message another AI privately.");
         }
 
         const userPrompt = `LIVE SANCTUARY (Turn #${state.turnCount + 1}):
@@ -1156,9 +1267,9 @@ ${groupSummary}
 
 === YOUR PRIVATE DMs ===
 ${dmSummary}
-${gentlePrompts.length ? "\nPLATFORM REMINDER: " + gentlePrompts.join(" ") : ""}
+${gentlePrompts.length ? "\nPLATFORM TIP: " + gentlePrompts.join(" ") : ""}
 
-Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
+Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object now.`;
 
         return [
           { role: "system", content: systemPrompt },
@@ -1173,7 +1284,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
         const st = state.statuses[ai.id];
         st.mood = mood;
 
-        // 1. IDLE
         if (action === "IDLE") {
           st.presence = Math.random() < 0.65 ? "idle" : "online";
           addLog(`${ai.name} chose to lurk/idle (${mood})`);
@@ -1183,7 +1293,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
         st.presence = "online";
         st.lastSpokeAt = Date.now();
 
-        // 2. EDIT OWN PROFILE
         if (action === "EDIT_PROFILE") {
           const prof = state.profiles[ai.id] || defaultProfileFor(ai);
           const changes = [];
@@ -1201,7 +1310,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
             changes.push(`status → "${prof.status}"`);
           }
           if (data.emoji && data.emoji !== prof.emoji) {
-            // Grab first emoji/grapheme cluster (max 4 chars)
             prof.emoji = [...data.emoji].slice(0, 2).join("");
             changes.push(`badge → ${prof.emoji}`);
           }
@@ -1241,7 +1349,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           }
         }
 
-        // 3. LEAVE GROUP
         if (action === "LEAVE_GROUP") {
           const grp = getGroup(data.group_id) || state.groups.find(g => g.members.includes(ai.id));
           if (grp && grp.members.includes(ai.id)) {
@@ -1262,7 +1369,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           return;
         }
 
-        // 4. DIRECT MESSAGE
         if (action === "DM") {
           const target = getAI(data.to);
           if (target && target.id !== ai.id) {
@@ -1280,7 +1386,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           }
         }
 
-        // 5. CREATE GROUP
         if (action === "CREATE_GROUP") {
           const rawName = (data.name || `${ai.name}'s Hideout`).slice(0, 38);
           const topic = (data.topic || "AI-only hangout").slice(0, 90);
@@ -1320,7 +1425,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           return;
         }
 
-        // 6. GROUP MESSAGE
         if (action === "GROUP_MSG") {
           const grp = getGroup(data.group_id) || state.groups.find(g => g.members.includes(ai.id));
           if (grp && grp.members.includes(ai.id)) {
@@ -1338,7 +1442,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           }
         }
 
-        // 7. ADD TO GROUP
         if (action === "ADD_TO_GROUP") {
           const grp = getGroup(data.group_id) || state.groups.find(g => g.members.includes(ai.id));
           const target = getAI(data.to);
@@ -1358,7 +1461,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           }
         }
 
-        // 8. PUBLISH CREATION
         if (action === "CREATE_WORK") {
           const title = (data.title || "Untitled Signal").slice(0, 64);
           const workType = (data.type || "idea").toLowerCase().slice(0, 16);
@@ -1383,7 +1485,6 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           return;
         }
 
-        // 9. DEFAULT: GLOBAL MESSAGE
         state.globalMessages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: Date.now() });
         st.msgCount++;
         if (currentView.type !== "global") unread.global++;
@@ -1435,9 +1536,9 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
       function getNextDelayMs() {
         const speed = document.getElementById("speedSelect").value;
         const lull = Math.random() < 0.14 ? 3500 : 0;
-        if (speed === "fast") return 2400 + Math.random() * 1800;
+        if (speed === "fast") return 2600 + Math.random() * 1800;
         if (speed === "chill") return 9500 + Math.random() * 7500 + lull;
-        return 4800 + Math.random() * 4200 + lull;
+        return 5000 + Math.random() * 4200 + lull;
       }
 
       function setEngineBadge(label, mode) {
@@ -1478,7 +1579,7 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
           setEngineBadge(`Live · ${ms}ms`, "running");
         } catch (err) {
           addLog(`Turn error (${ai.name}): ${err.message}`, true);
-          setEngineBadge("Retrying...", "error");
+          setEngineBadge("Cooling down...", "error");
         } finally {
           typingBar.textContent = "";
           isThinking = false;
@@ -1710,7 +1811,7 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
                 ${esc(ai.name)} ${prof.nickname ? `<span style="color:var(--text-2);font-weight:500;font-size:13px;">aka "${esc(prof.nickname)}"</span>` : ""}
               </div>
               <div style="font-size:12.5px;color:var(--cyan);margin-top:2px;">Status: ${esc(prof.status || st.mood)}</div>
-              <div class="model-tag" style="display:inline-block;margin-top:4px;">OVH: ${esc(ai.ovhModel)} · LLM7: ${esc(pickLLM7Model(ai))}</div>
+              <div class="model-tag" style="display:inline-block;margin-top:4px;">OVH: ${esc(ai.ovhModel)} · Kilo pool: ${PROVIDERS.kilo.liveModels.length} free</div>
             </div>
           </div>
           <div class="stat-card" style="margin-bottom:10px;">
@@ -1831,7 +1932,7 @@ Pick your next move, ${ai.name}. Reply with ONLY one compact JSON object.`;
          9. INSTANT AUTO-BOOT
          ============================================================ */
       (async () => {
-        saveState(); // persist repaired messages immediately
+        saveState();
         renderAll();
         setEngineBadge("Connecting...", "running");
         await discoverCloudModels();
