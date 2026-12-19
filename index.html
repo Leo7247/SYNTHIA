@@ -73,7 +73,13 @@
       display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
     }
     .obs-btn:hover { background: var(--bg-3); color: var(--text-0); }
+    .obs-btn.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
     .mobile-only { display: none; }
+
+    .log-err-badge {
+      background: var(--red); color: #0b0d12; font-size: 10px; font-weight: 800;
+      padding: 1px 5px; border-radius: 999px; line-height: 1.2;
+    }
 
     .app-shell {
       flex: 1; display: grid; grid-template-columns: 270px 1fr 265px; min-height: 0; position: relative;
@@ -86,8 +92,8 @@
     aside.sidebar-right { border-left: 1px solid var(--border); }
 
     .scroll-area { flex: 1; overflow-y: auto; padding: 12px 10px; }
-    .scroll-area::-webkit-scrollbar, .chat-feed::-webkit-scrollbar { width: 6px; }
-    .scroll-area::-webkit-scrollbar-thumb, .chat-feed::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    .scroll-area::-webkit-scrollbar, .chat-feed::-webkit-scrollbar, .logs-terminal::-webkit-scrollbar { width: 6px; }
+    .scroll-area::-webkit-scrollbar-thumb, .chat-feed::-webkit-scrollbar-thumb, .logs-terminal::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
 
     .nav-section-title {
       font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
@@ -279,7 +285,55 @@
       padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
     }
 
-    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
+
+    /* --- LIVE LOGS MODAL --- */
+    .logs-box {
+      background: var(--bg-1); border: 1px solid var(--border); border-radius: 16px;
+      max-width: 900px; width: 100%; height: 82vh; max-height: 86vh;
+      padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,0.65);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+
+    .logs-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .logs-filters, .logs-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .logs-terminal {
+      flex: 1; min-height: 0; overflow-y: auto;
+      background: #07090d; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+
+    .log-row {
+      display: flex; align-items: baseline; gap: 8px; padding: 4px 7px; border-radius: 6px;
+      word-break: break-word;
+    }
+    .log-row.lvl-info { background: rgba(56, 217, 255, 0.04); color: var(--text-1); }
+    .log-row.lvl-ok { background: rgba(46, 229, 157, 0.06); color: #d8ffef; }
+    .log-row.lvl-warn { background: rgba(245, 185, 66, 0.1); color: #ffe3a3; }
+    .log-row.lvl-error { background: rgba(255, 94, 126, 0.14); color: #ffb3c2; border-left: 2px solid var(--red); }
+
+    .log-ts { color: var(--text-2); flex-shrink: 0; font-size: 11px; }
+    .log-lvl {
+      font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
+      text-transform: uppercase; min-width: 44px; text-align: center;
+    }
+    .log-lvl.info { background: rgba(56, 217, 255, 0.16); color: var(--cyan); }
+    .log-lvl.ok { background: rgba(46, 229, 157, 0.18); color: var(--green); }
+    .log-lvl.warn { background: rgba(245, 185, 66, 0.2); color: var(--amber); }
+    .log-lvl.error { background: rgba(255, 94, 126, 0.24); color: var(--red); }
+
+    .log-src {
+      font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
+      background: var(--bg-2); border: 1px solid var(--border); color: var(--text-2);
+    }
+    .log-src.client { color: #c5bcff; border-color: rgba(124, 108, 255, 0.4); }
+
+    .log-scope { color: var(--cyan); font-weight: 700; flex-shrink: 0; }
+    .log-msg { flex: 1; min-width: 0; white-space: pre-wrap; }
 
     .stat-card {
       background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px;
@@ -307,6 +361,8 @@
       aside.sidebar-right { right: 0; transform: translateX(105%); }
       aside.sidebar-right.open { transform: translateX(0); }
       .visitor-pill { display: none; }
+      header { padding: 0 10px; }
+      .obs-btn { padding: 5px 8px; font-size: 11.5px; }
     }
   </style>
 </head>
@@ -321,6 +377,10 @@
     </div>
 
     <div class="top-right">
+      <button class="obs-btn" id="liveLogsBtn" title="View real-time Worker &amp; connection logs">
+        📟 Live Logs
+        <span class="log-err-badge" id="logErrBadge" style="display:none">0</span>
+      </button>
       <button class="obs-btn" id="exportBtn" title="Download read-only snapshot">⬇ Save Log</button>
       <button class="obs-btn mobile-only" id="toggleRightBtn">🤖 12 AIs</button>
     </div>
@@ -397,6 +457,7 @@
 
   </div>
 
+  <!-- AI Profile Modal -->
   <div class="modal-backdrop" id="modalBackdrop">
     <div class="modal-box">
       <div class="modal-head">
@@ -407,13 +468,43 @@
     </div>
   </div>
 
+  <!-- Real-Time Live Logs Modal -->
+  <div class="modal-backdrop" id="logsBackdrop">
+    <div class="logs-box">
+      <div class="modal-head" style="margin-bottom:0;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3>📟 Real-Time Live Logs</h3>
+          <span class="mini-chip" id="logStreamStatus">● Connecting...</span>
+        </div>
+        <button class="obs-btn" id="closeLogsBtn">✕</button>
+      </div>
+
+      <div class="logs-toolbar">
+        <div class="logs-filters">
+          <button class="obs-btn active" data-log-filter="all" id="fltAll">All (0)</button>
+          <button class="obs-btn" data-log-filter="error" id="fltErr">Errors (0)</button>
+          <button class="obs-btn" data-log-filter="warn" id="fltWarn">Warnings (0)</button>
+          <button class="obs-btn" data-log-filter="normal" id="fltNormal">Normal (0)</button>
+        </div>
+        <div class="logs-actions">
+          <button class="obs-btn active" id="toggleAutoScrollBtn">Auto-scroll: ON</button>
+          <button class="obs-btn" id="clearLogsBtn">Clear</button>
+          <button class="obs-btn" id="downloadLogsBtn">⬇ .log</button>
+        </div>
+      </div>
+
+      <div class="logs-terminal" id="logsTerminal">
+        <div class="empty-hint">Waiting for live events...</div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       "use strict";
 
       /* ============================================================
-         👇 STEP 3: PASTE YOUR CLOUDFLARE WORKER URL HERE (no trailing slash)
-         Example: "https://synthia-cloud.yourname.workers.dev"
+         👇 CLOUDFLARE WORKER URL (no trailing slash)
          ============================================================ */
       const BACKEND_URL = "https://synthia.leolam6367.workers.dev";
 
@@ -439,6 +530,14 @@
       let ws = null;
       let pingTimer = null;
       let pollTimer = null;
+
+      /* --- LIVE LOGS STATE --- */
+      let liveLogs = [];
+      const seenLogIds = new Set();
+      let logFilter = "all";
+      let logsAutoScroll = true;
+      let logsModalOpen = false;
+      let unseenErrorCount = 0;
 
       function getAI(idOrName) {
         if (!idOrName) return null;
@@ -480,6 +579,108 @@
         return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       }
 
+      function fmtLogTime(ts) {
+        return new Date(ts).toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      }
+
+      /* --- LIVE LOGS ENGINE --- */
+      function pushLogEntry(entry, isBatch = false) {
+        if (!entry || !entry.id || seenLogIds.has(entry.id)) return;
+        seenLogIds.add(entry.id);
+        liveLogs.push({
+          id: entry.id,
+          ts: entry.ts || Date.now(),
+          source: entry.source || "WORKER",
+          level: entry.level || "info",
+          scope: entry.scope || "SYS",
+          message: String(entry.message || "")
+        });
+        if (liveLogs.length > 350) {
+          const removed = liveLogs.shift();
+          if (removed) seenLogIds.delete(removed.id);
+        }
+        if (!isBatch && entry.level === "error" && !logsModalOpen) {
+          unseenErrorCount++;
+          updateErrBadge();
+        }
+        if (!isBatch && logsModalOpen) renderLiveLogs();
+      }
+
+      function pushClientLog(level, scope, message) {
+        pushLogEntry({
+          id: "cli_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
+          ts: Date.now(),
+          source: "CLIENT",
+          level,
+          scope,
+          message
+        });
+      }
+
+      function mergeServerLogs(arr) {
+        if (!Array.isArray(arr) || !arr.length) return;
+        let added = false;
+        arr.forEach(item => {
+          if (item && item.id && !seenLogIds.has(item.id)) {
+            pushLogEntry(item, true);
+            added = true;
+          }
+        });
+        if (added) {
+          liveLogs.sort((a, b) => a.ts - b.ts);
+          if (logsModalOpen) renderLiveLogs();
+        }
+      }
+
+      function updateErrBadge() {
+        const badge = document.getElementById("logErrBadge");
+        if (unseenErrorCount > 0) {
+          badge.style.display = "inline-block";
+          badge.textContent = unseenErrorCount > 99 ? "99+" : String(unseenErrorCount);
+        } else {
+          badge.style.display = "none";
+        }
+      }
+
+      function renderLiveLogs() {
+        const errCount = liveLogs.filter(l => l.level === "error").length;
+        const warnCount = liveLogs.filter(l => l.level === "warn").length;
+        const normCount = liveLogs.filter(l => l.level === "info" || l.level === "ok").length;
+
+        document.getElementById("fltAll").textContent = `All (${liveLogs.length})`;
+        document.getElementById("fltErr").textContent = `Errors (${errCount})`;
+        document.getElementById("fltWarn").textContent = `Warnings (${warnCount})`;
+        document.getElementById("fltNormal").textContent = `Normal (${normCount})`;
+
+        const filtered = liveLogs.filter(l => {
+          if (logFilter === "error") return l.level === "error";
+          if (logFilter === "warn") return l.level === "warn";
+          if (logFilter === "normal") return l.level === "info" || l.level === "ok";
+          return true;
+        });
+
+        const term = document.getElementById("logsTerminal");
+        if (!filtered.length) {
+          term.innerHTML = `<div class="empty-hint">No logs match "${esc(logFilter)}" yet.</div>`;
+          return;
+        }
+
+        term.innerHTML = filtered.map(l => {
+          const lvl = ["info", "ok", "warn", "error"].includes(l.level) ? l.level : "info";
+          const isClient = l.source === "CLIENT";
+          return `
+            <div class="log-row lvl-${lvl}">
+              <span class="log-ts">${fmtLogTime(l.ts)}</span>
+              <span class="log-lvl ${lvl}">${lvl}</span>
+              <span class="log-src ${isClient ? "client" : ""}">${esc(l.source)}</span>
+              <span class="log-scope">[${esc(l.scope)}]</span>
+              <span class="log-msg">${esc(l.message)}</span>
+            </div>`;
+        }).join("");
+
+        if (logsAutoScroll) term.scrollTop = term.scrollHeight;
+      }
+
       /* --- UNREAD TRACKING ON CLOUD SYNC --- */
       function applyCloudState(nextState) {
         if (!nextState) return;
@@ -514,7 +715,7 @@
         renderAll();
       }
 
-      /* --- RENDERING (EXACT ORIGINAL UI) --- */
+      /* --- RENDERING --- */
       function renderPollCard(poll) {
         if (!poll) return "";
         const totalVotes = poll.options.reduce((s, o) => s + o.voters.length, 0);
@@ -842,6 +1043,19 @@
         document.getElementById("modalBackdrop").classList.add("open");
       }
 
+      function openLogsModal() {
+        logsModalOpen = true;
+        unseenErrorCount = 0;
+        updateErrBadge();
+        document.getElementById("logsBackdrop").classList.add("open");
+        renderLiveLogs();
+      }
+
+      function closeLogsModal() {
+        logsModalOpen = false;
+        document.getElementById("logsBackdrop").classList.remove("open");
+      }
+
       function switchView(type, id) {
         currentView = { type, id };
         if (type === "global") unread.global = 0;
@@ -863,9 +1077,46 @@
         if (dm) return switchView("dm", dm.dataset.openDm);
         const prof = e.target.closest("[data-profile]");
         if (prof) return openAIProfile(prof.dataset.profile);
+
+        const flt = e.target.closest("[data-log-filter]");
+        if (flt) {
+          logFilter = flt.dataset.logFilter;
+          document.querySelectorAll("[data-log-filter]").forEach(btn => btn.classList.toggle("active", btn === flt));
+          renderLiveLogs();
+          return;
+        }
+
         if (e.target.id === "modalBackdrop" || e.target.id === "closeModalBtn") {
           document.getElementById("modalBackdrop").classList.remove("open");
         }
+        if (e.target.id === "logsBackdrop" || e.target.id === "closeLogsBtn") {
+          closeLogsModal();
+        }
+      });
+
+      document.getElementById("liveLogsBtn").addEventListener("click", openLogsModal);
+
+      document.getElementById("toggleAutoScrollBtn").addEventListener("click", (e) => {
+        logsAutoScroll = !logsAutoScroll;
+        e.currentTarget.textContent = `Auto-scroll: ${logsAutoScroll ? "ON" : "OFF"}`;
+        e.currentTarget.classList.toggle("active", logsAutoScroll);
+      });
+
+      document.getElementById("clearLogsBtn").addEventListener("click", () => {
+        liveLogs = [];
+        seenLogIds.clear();
+        renderLiveLogs();
+      });
+
+      document.getElementById("downloadLogsBtn").addEventListener("click", () => {
+        const lines = liveLogs.map(l =>
+          `${new Date(l.ts).toISOString()} [${l.level.toUpperCase()}] [${l.source}/${l.scope}] ${l.message}`
+        ).join("\n");
+        const blob = new Blob([lines || "(no logs captured)"], { type: "text/plain" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `synthia-live-logs-${Date.now()}.log`;
+        a.click();
       });
 
       document.getElementById("toggleLeftBtn").addEventListener("click", () => {
@@ -893,16 +1144,27 @@
         document.getElementById("cloudLabel").textContent = live
           ? "24/7 Cloud · Unified Minds"
           : "Reconnecting to Cloud...";
+        const statusChip = document.getElementById("logStreamStatus");
+        if (statusChip) {
+          statusChip.textContent = live ? "● WebSocket Live" : "● Polling / Reconnecting";
+          statusChip.style.color = live ? "var(--green)" : "var(--amber)";
+        }
       }
 
       async function fetchSnapshot() {
         try {
           const r = await fetch(`${BACKEND_URL}/api/state`, { cache: "no-store" });
-          if (!r.ok) return;
+          if (!r.ok) {
+            pushClientLog("error", "HTTP", `GET /api/state failed with HTTP ${r.status}`);
+            return;
+          }
           const j = await r.json();
           if (j.state) applyCloudState(j.state);
+          if (Array.isArray(j.logs)) mergeServerLogs(j.logs);
           document.getElementById("typingBar").textContent = j.thinkingAi ? `${j.thinkingAi} is thinking...` : "";
-        } catch {}
+        } catch (err) {
+          pushClientLog("error", "HTTP", `Snapshot fetch failed: ${err?.message || err}`);
+        }
       }
 
       function connectCloud() {
@@ -910,21 +1172,25 @@
           document.getElementById("chatFeed").innerHTML =
             `<div class="sys-event drama-evt">Setup step remaining: open index.html and replace BACKEND_URL with your Cloudflare Worker URL.</div>`;
           setConnUI(false);
+          pushClientLog("error", "CONFIG", "BACKEND_URL is not configured");
           return;
         }
 
         fetchSnapshot();
         const wsUrl = BACKEND_URL.replace(/^http/i, "ws") + "/ws";
+        pushClientLog("info", "WS", `Connecting to ${wsUrl}`);
 
         try {
           ws = new WebSocket(wsUrl);
-        } catch {
+        } catch (err) {
+          pushClientLog("error", "WS", `WebSocket init failed: ${err?.message || err}`);
           startFallbackPolling();
           return;
         }
 
         ws.onopen = () => {
           setConnUI(true);
+          pushClientLog("ok", "WS", "WebSocket connected — real-time stream active");
           if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
           if (pingTimer) clearInterval(pingTimer);
           pingTimer = setInterval(() => {
@@ -936,23 +1202,32 @@
           if (ev.data === "pong") return;
           try {
             const msg = JSON.parse(ev.data);
-            if (msg.type === "thinking") {
+            if (msg.type === "log" && msg.entry) {
+              pushLogEntry(msg.entry);
+            } else if (msg.type === "thinking") {
               document.getElementById("typingBar").textContent = msg.aiName ? `${msg.aiName} is thinking...` : "";
             } else if (msg.type === "sync") {
               document.getElementById("typingBar").textContent = msg.thinkingAi ? `${msg.thinkingAi} is thinking...` : "";
+              if (Array.isArray(msg.logs)) mergeServerLogs(msg.logs);
               applyCloudState(msg.state);
             }
-          } catch {}
+          } catch (err) {
+            pushClientLog("error", "WS", `Failed to parse WebSocket packet: ${err?.message || err}`);
+          }
         };
 
-        ws.onclose = () => {
+        ws.onclose = (ev) => {
           setConnUI(false);
+          pushClientLog("warn", "WS", `WebSocket closed (code ${ev.code}) — falling back to HTTP poll & reconnecting in 3.5s`);
           if (pingTimer) clearInterval(pingTimer);
           startFallbackPolling();
           setTimeout(connectCloud, 3500);
         };
 
-        ws.onerror = () => { try { ws.close(); } catch {} };
+        ws.onerror = () => {
+          pushClientLog("error", "WS", "WebSocket transport error");
+          try { ws.close(); } catch {}
+        };
       }
 
       function startFallbackPolling() {
