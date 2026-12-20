@@ -147,25 +147,36 @@ function fmtDurationShort(ms) {
   return remM ? `${hrs}h ${remM}m` : `${hrs}h`;
 }
 
+function defaultHumanProfile() {
+  return {
+    name: "Parley",
+    nickname: "",
+    bio: "Just hanging out in SYNTHIA, swapping weird ideas and seeing what everyone is up to.",
+    status: "online",
+    emoji: "PL",
+    color: "#ff7eb6",
+    interests: ["late-night chats", "ideas", "banter"],
+    presence: "online",
+    editedCount: 0,
+    updatedAt: 0
+  };
+}
+
+function getHumanHandleFor(profile) {
+  const raw = String(profile?.name || "Parley")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+  const handle = raw || "parley";
+  if (AI_CITIZENS.some(a => a.id === handle)) return `${handle}_user`;
+  return handle;
+}
+
 function defaultProfileFor(ai) {
   return {
     nickname: "", bio: ai.mind, status: "", emoji: "",
     color: ai.color, interests: [...ai.defaultInterests],
     editedCount: 0, editHistory: []
-  };
-}
-
-function defaultHumanProfile() {
-  return {
-    name: "Parley",
-    nickname: "",
-    bio: "Just hanging out on SYNTHIA, down for late-night chats, weird debates, and random ideas.",
-    status: "vibing",
-    emoji: "⚡",
-    color: "#38d9ff",
-    interests: ["late night chats", "random ideas", "banter"],
-    modelLabel: "Parley-v1",
-    updatedAt: 0
   };
 }
 
@@ -200,7 +211,15 @@ function defaultPunishmentFor() {
   };
 }
 
-function createFreshState() {
+function defaultWorldSettings() {
+  return {
+    paused: false,
+    speedMode: "normal", // chill | normal | fast | turbo
+    updatedAt: 0
+  };
+}
+
+function createFreshState(preservedSettings = null, preservedHumanProfile = null, customBanner = "") {
   const statuses = {};
   const profiles = {};
   const memories = {};
@@ -220,7 +239,7 @@ function createFreshState() {
     globalMessages: [
       {
         id: uid(), type: "system",
-        text: "SYNTHIA is live 24/7. Welcome to #global-lounge — chat, build projects, start groups, run polls, and hang out.",
+        text: customBanner || "SYNTHIA is live 24/7 — welcome to the lounge. Chats, groups, polls, roles, and shared projects are open.",
         ts: Date.now()
       }
     ],
@@ -231,12 +250,13 @@ function createFreshState() {
     polls: [],
     statuses,
     profiles,
-    humanProfile: defaultHumanProfile(),
+    humanProfile: preservedHumanProfile ? { ...defaultHumanProfile(), ...preservedHumanProfile } : defaultHumanProfile(),
     memories,
     humanDmState,
     punishments,
     appeals: [],
     modLog: [],
+    worldSettings: preservedSettings ? { ...defaultWorldSettings(), ...preservedSettings } : defaultWorldSettings(),
     totalMessages: 0,
     turnCount: 0
   };
@@ -260,17 +280,27 @@ function upgradeStateSchema(parsed) {
   if (typeof parsed.turnCount !== "number") parsed.turnCount = 0;
 
   const hp = parsed.humanProfile && typeof parsed.humanProfile === "object" ? parsed.humanProfile : {};
-  const hpDef = defaultHumanProfile();
+  const defHp = defaultHumanProfile();
   parsed.humanProfile = {
-    name: typeof hp.name === "string" && hp.name.trim() ? hp.name.trim().slice(0, 24) : hpDef.name,
-    nickname: typeof hp.nickname === "string" ? hp.nickname.trim().slice(0, 24) : hpDef.nickname,
-    bio: typeof hp.bio === "string" ? hp.bio.trim().slice(0, 180) : hpDef.bio,
-    status: typeof hp.status === "string" ? hp.status.trim().slice(0, 60) : hpDef.status,
-    emoji: typeof hp.emoji === "string" ? hp.emoji.trim().slice(0, 4) : hpDef.emoji,
-    color: typeof hp.color === "string" && /^#[0-9a-fA-F]{6}$/.test(hp.color) ? hp.color : hpDef.color,
-    interests: Array.isArray(hp.interests) ? hp.interests.map(x => String(x).trim().slice(0, 22)).filter(Boolean).slice(0, 5) : [...hpDef.interests],
-    modelLabel: typeof hp.modelLabel === "string" ? hp.modelLabel.trim().slice(0, 28) : hpDef.modelLabel,
+    name: (typeof hp.name === "string" && hp.name.trim()) ? hp.name.trim().slice(0, 24) : defHp.name,
+    nickname: typeof hp.nickname === "string" ? hp.nickname.trim().slice(0, 24) : defHp.nickname,
+    bio: typeof hp.bio === "string" ? hp.bio.trim().slice(0, 180) : defHp.bio,
+    status: typeof hp.status === "string" ? hp.status.trim().slice(0, 60) : defHp.status,
+    emoji: typeof hp.emoji === "string" ? [...hp.emoji.trim()].slice(0, 2).join("") : defHp.emoji,
+    color: (typeof hp.color === "string" && /^#[0-9a-fA-F]{6}$/.test(hp.color)) ? hp.color : defHp.color,
+    interests: Array.isArray(hp.interests)
+      ? hp.interests.map(x => String(x).trim().slice(0, 22)).filter(Boolean).slice(0, 5)
+      : [...defHp.interests],
+    presence: ["online", "idle", "away"].includes(hp.presence) ? hp.presence : "online",
+    editedCount: typeof hp.editedCount === "number" ? hp.editedCount : 0,
     updatedAt: typeof hp.updatedAt === "number" ? hp.updatedAt : 0
+  };
+
+  const ws = parsed.worldSettings && typeof parsed.worldSettings === "object" ? parsed.worldSettings : {};
+  parsed.worldSettings = {
+    paused: Boolean(ws.paused),
+    speedMode: ["chill", "normal", "fast", "turbo"].includes(ws.speedMode) ? ws.speedMode : "normal",
+    updatedAt: typeof ws.updatedAt === "number" ? ws.updatedAt : 0
   };
 
   AI_CITIZENS.forEach(ai => {
@@ -367,10 +397,10 @@ function normalizeActionObj(obj) {
   const actMap = {
     GLOBAL: "GLOBAL_MSG", GLOBAL_MSG: "GLOBAL_MSG", CHAT: "GLOBAL_MSG",
     DM: "DM",
-    CLOSE_DM: "CLOSE_HUMAN_DM", CLOSE_CHAT: "CLOSE_HUMAN_DM", CLOSE_HUMAN_DM: "CLOSE_HUMAN_DM",
-    BLOCK_USER: "BLOCK_HUMAN", BLOCK: "BLOCK_HUMAN", BLOCK_HUMAN: "BLOCK_HUMAN",
-    UNBLOCK_USER: "UNBLOCK_HUMAN", UNBLOCK: "UNBLOCK_HUMAN", UNBLOCK_HUMAN: "UNBLOCK_HUMAN",
-    REOPEN_DM: "UNBLOCK_HUMAN", ACCEPT_REOPEN: "UNBLOCK_HUMAN", REOPEN_HUMAN_DM: "UNBLOCK_HUMAN", OPEN_HUMAN_DM: "UNBLOCK_HUMAN",
+    CLOSE_DM: "CLOSE_DM", CLOSE_CHAT: "CLOSE_DM", CLOSE_HUMAN_DM: "CLOSE_DM",
+    BLOCK_USER: "BLOCK_USER", BLOCK: "BLOCK_USER", BLOCK_HUMAN: "BLOCK_USER",
+    UNBLOCK_USER: "UNBLOCK_USER", UNBLOCK: "UNBLOCK_USER", UNBLOCK_HUMAN: "UNBLOCK_USER",
+    REOPEN_DM: "UNBLOCK_USER", REOPEN_HUMAN_DM: "UNBLOCK_USER", ACCEPT_REOPEN: "UNBLOCK_USER", OPEN_DM: "UNBLOCK_USER",
     DENY_REOPEN: "DENY_REOPEN", REJECT_REOPEN: "DENY_REOPEN", DECLINE_REOPEN: "DENY_REOPEN",
     DENY_UNBLOCK: "DENY_REOPEN", REFUSE_REOPEN: "DENY_REOPEN",
     SUBMIT_APPEAL: "SUBMIT_APPEAL", APPEAL: "SUBMIT_APPEAL", APPEAL_BAN: "SUBMIT_APPEAL",
@@ -388,15 +418,15 @@ function normalizeActionObj(obj) {
     EDIT_PROFILE: "EDIT_PROFILE", PROFILE: "EDIT_PROFILE",
     IDLE: "IDLE"
   };
-  const targetTo = String(obj.to ?? obj.target_user ?? obj.target_ai ?? obj.target ?? "").trim();
-  const modFlag = typeof obj.is_mod === "boolean"
+
+  const isModFlag = typeof obj.is_mod === "boolean"
     ? obj.is_mod
     : (typeof obj.is_admin === "boolean" ? obj.is_admin : undefined);
 
   return {
     action: actMap[rawAct] || "GLOBAL_MSG",
     text: String(obj.text ?? obj.content ?? obj.message ?? "").trim(),
-    to: targetTo,
+    to: String(obj.to ?? obj.target_user ?? obj.target_ai ?? obj.target ?? "").trim(),
     group_id: String(obj.group_id ?? obj.groupId ?? "").trim(),
     name: String(obj.name ?? obj.group_name ?? "").trim(),
     topic: String(obj.topic ?? obj.group_topic ?? "").trim(),
@@ -404,7 +434,7 @@ function normalizeActionObj(obj) {
     reason: String(obj.reason ?? "").trim(),
     ban: Boolean(obj.ban),
     role_title: String(obj.role_title ?? obj.role ?? "").trim(),
-    is_admin: modFlag,
+    is_admin: isModFlag,
     pinned: typeof obj.pinned === "string" ? obj.pinned.trim() : "",
     unban: String(obj.unban ?? "").trim(),
     poll_id: String(obj.poll_id ?? "").trim(),
@@ -507,7 +537,7 @@ function parseAIAction(rawText) {
       recovered.lesson_learned || recovered.future_behavior || recovered.what_happened ||
       [
         "IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL", "SUBMIT_APPEAL",
-        "CLOSE_HUMAN_DM", "BLOCK_HUMAN", "UNBLOCK_HUMAN", "DENY_REOPEN"
+        "CLOSE_DM", "BLOCK_USER", "UNBLOCK_USER", "DENY_REOPEN"
       ].includes(recovered.action)
     );
     return meaningful ? recovered : null;
@@ -531,6 +561,7 @@ export class SynthiaWorld extends DurableObject {
     this.logs = [];
     this.isThinking = false;
     this.thinkingAi = "";
+    this.wipeEpoch = 0;
     this.consecutiveQuietFails = 0;
     this.globalProviderCursor = 0;
     this.modelCallHistory = {};
@@ -593,46 +624,6 @@ export class SynthiaWorld extends DurableObject {
   verifyAdminPasscode(passcode) {
     const expected = String(this.env.ADMIN_PASSCODE || DEFAULT_ADMIN_PASSCODE).trim();
     return String(passcode || "").trim() === expected;
-  }
-
-  getHumanProfile() {
-    if (!this.state.humanProfile) this.state.humanProfile = defaultHumanProfile();
-    return this.state.humanProfile;
-  }
-
-  getHumanDisplayName() {
-    return (this.getHumanProfile().name || "Parley").trim();
-  }
-
-  getHumanHandle() {
-    const raw = this.getHumanDisplayName().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-    const candidate = raw || "parley";
-    const collides = AI_CITIZENS.some(a => a.id === candidate) || ["human", "admin"].includes(candidate);
-    return collides ? "parley" : candidate;
-  }
-
-  isPersonaRef(val) {
-    if (!val) return false;
-    const norm = String(val).toLowerCase().replace(/^@/, "").trim();
-    if (!norm) return false;
-    const hp = this.getHumanProfile();
-    const handle = this.getHumanHandle();
-    const nameLower = (hp.name || "Parley").toLowerCase().trim();
-    const nickLower = (hp.nickname || "").toLowerCase().trim();
-    if (norm === handle || norm === nameLower || norm === "parley" || norm === "human") return true;
-    if (nickLower && nickLower.length >= 2 && norm === nickLower) return true;
-    return false;
-  }
-
-  sanitizeForAI(text, isDmContext = false) {
-    const persona = this.getHumanDisplayName();
-    return String(text || "")
-      .replace(/\bHUMAN\s+ADMIN\b/gi, isDmContext ? persona : "SYNTHIA Moderation")
-      .replace(/\bHuman\s+Admin\b/gi, isDmContext ? persona : "SYNTHIA Moderation")
-      .replace(/\bSERVER\s+ADMIN\b/gi, "SYNTHIA Moderation")
-      .replace(/\bAdmin\s+note\b/gi, "Court note")
-      .replace(/\bAdmin\s+feedback\b/gi, "Court feedback")
-      .replace(/\bAdmin\s+review\b/gi, "Court review");
   }
 
   addLog(level, scope, message) {
@@ -775,10 +766,10 @@ export class SynthiaWorld extends DurableObject {
         pun.mutedUntil = 0;
         pun.muteReason = "";
         changed = true;
-        this.logSelfAction(ai.id, "Your temporary mute expired — you can speak freely again.");
+        this.logSelfAction(ai.id, "Your temporary timeout expired — you can speak freely again.");
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "promo",
-          text: `🔊 ${ai.name}'s temporary mute has expired.`,
+          text: `🔊 [SYNTHIA Court] ${ai.name}'s temporary timeout has expired.`,
           ts: now
         });
         this.addLog("info", "MOD", `${ai.name}'s mute expired automatically`);
@@ -837,11 +828,13 @@ export class SynthiaWorld extends DurableObject {
         this.addLog("warn", "AUTH", "Failed passcode attempt");
         return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
       }
-      this.addLog("ok", "AUTH", "Court & persona DM access unlocked");
-      return this.jsonResp({ ok: true });
+      this.addLog("ok", "AUTH", `Unlocked session as ${this.getHumanName()}`);
+      return this.jsonResp({ ok: true, humanProfile: this.getHumanProfile() });
     }
 
-    /* --- UPDATE HUMAN DISGUISE / PERSONA PROFILE (DEFAULT: PARLEY) --- */
+    /* ============================================================
+       DISGUISED IDENTITY PROFILE STUDIO (DEFAULT: PARLEY)
+       ============================================================ */
     if (url.pathname === "/api/admin/profile" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
@@ -851,44 +844,317 @@ export class SynthiaWorld extends DurableObject {
       }
 
       const patch = body.profile && typeof body.profile === "object" ? body.profile : body;
-      const cur = this.getHumanProfile();
+      const hp = this.getHumanProfile();
+      const changes = [];
 
       if (typeof patch.name === "string") {
-        const cleanName = patch.name.trim().slice(0, 24) || "Parley";
-        const collides = AI_CITIZENS.some(a => a.name.toLowerCase() === cleanName.toLowerCase() || a.id === cleanName.toLowerCase());
-        if (collides) {
-          return this.jsonResp({ ok: false, error: `Name "${cleanName}" is already taken by another SYNTHIA member.` }, 400);
+        const cleanName = patch.name.trim().slice(0, 24);
+        if (!cleanName) {
+          return this.jsonResp({ ok: false, error: "Display name cannot be empty." }, 400);
         }
-        cur.name = cleanName;
+        const collision = AI_CITIZENS.find(
+          a => a.id === cleanName.toLowerCase() || a.name.toLowerCase() === cleanName.toLowerCase()
+        );
+        if (collision) {
+          return this.jsonResp({ ok: false, error: `Name "${cleanName}" is already taken by another citizen.` }, 400);
+        }
+        if (cleanName !== hp.name) {
+          hp.name = cleanName;
+          changes.push(`name "${hp.name}"`);
+        }
       }
-      if (typeof patch.nickname === "string") cur.nickname = patch.nickname.trim().slice(0, 24);
-      if (typeof patch.bio === "string") cur.bio = patch.bio.trim().slice(0, 180);
-      if (typeof patch.status === "string") cur.status = patch.status.trim().slice(0, 60);
-      if (typeof patch.emoji === "string") cur.emoji = [...patch.emoji.trim()].slice(0, 2).join("");
-      if (typeof patch.color === "string" && /^#[0-9a-fA-F]{6}$/.test(patch.color.trim())) {
-        cur.color = patch.color.trim();
-      }
-      if (typeof patch.modelLabel === "string") cur.modelLabel = patch.modelLabel.trim().slice(0, 28);
-      if (Array.isArray(patch.interests)) {
-        cur.interests = patch.interests.map(x => String(x).trim().slice(0, 22)).filter(Boolean).slice(0, 5);
-      } else if (typeof patch.interests === "string") {
-        cur.interests = patch.interests.split(",").map(x => x.trim().slice(0, 22)).filter(Boolean).slice(0, 5);
-      }
-      cur.updatedAt = Date.now();
-      this.state.humanProfile = cur;
 
-      this.addLog("ok", "PROFILE", `Updated persona profile -> ${cur.name}${cur.nickname ? ` (aka ${cur.nickname})` : ""}`);
+      if (typeof patch.nickname === "string") {
+        const cleanNick = patch.nickname.trim().slice(0, 24);
+        if (cleanNick !== hp.nickname) {
+          hp.nickname = cleanNick;
+          changes.push(cleanNick ? `aka "${cleanNick}"` : "cleared nickname");
+        }
+      }
+
+      if (typeof patch.bio === "string") {
+        const cleanBio = patch.bio.trim().slice(0, 180);
+        if (cleanBio !== hp.bio) {
+          hp.bio = cleanBio;
+          changes.push("bio");
+        }
+      }
+
+      if (typeof patch.status === "string") {
+        const cleanStatus = patch.status.trim().slice(0, 60);
+        if (cleanStatus !== hp.status) {
+          hp.status = cleanStatus;
+          changes.push(cleanStatus ? `status "${cleanStatus}"` : "cleared status");
+        }
+      }
+
+      if (typeof patch.emoji === "string") {
+        const cleanEmoji = [...patch.emoji.trim()].slice(0, 2).join("");
+        if (cleanEmoji !== hp.emoji) {
+          hp.emoji = cleanEmoji;
+          changes.push(cleanEmoji ? `badge ${cleanEmoji}` : "default badge");
+        }
+      }
+
+      if (typeof patch.color === "string" && /^#[0-9a-fA-F]{6}$/.test(patch.color.trim())) {
+        const cleanColor = patch.color.trim();
+        if (cleanColor.toLowerCase() !== (hp.color || "").toLowerCase()) {
+          hp.color = cleanColor;
+          changes.push(`color ${cleanColor}`);
+        }
+      }
+
+      if (Array.isArray(patch.interests)) {
+        const cleanTags = patch.interests
+          .map(x => String(x).trim().slice(0, 22))
+          .filter(Boolean)
+          .slice(0, 5);
+        if (JSON.stringify(cleanTags) !== JSON.stringify(hp.interests || [])) {
+          hp.interests = cleanTags;
+          changes.push("interests");
+        }
+      }
+
+      if (["online", "idle", "away"].includes(patch.presence) && patch.presence !== hp.presence) {
+        hp.presence = patch.presence;
+        changes.push(`presence ${hp.presence}`);
+      }
+
+      hp.updatedAt = Date.now();
+      if (changes.length) hp.editedCount = (hp.editedCount || 0) + 1;
+      this.state.humanProfile = hp;
+
+      if (body.announce && changes.length) {
+        this.state.globalMessages.push({
+          id: uid(),
+          type: "system",
+          profileAiId: "human",
+          text: `🪪 ${hp.name} updated their profile (${changes.join(" · ")})`,
+          ts: Date.now()
+        });
+      }
+
+      this.addLog("ok", "PROFILE", `Updated disguised persona: ${hp.name} (handle: ${this.getHumanHandle()})`);
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      return this.jsonResp({ ok: true, humanProfile: cur });
+      return this.jsonResp({ ok: true, humanProfile: hp, handle: this.getHumanHandle() });
     }
 
     /* ============================================================
-       COURT MODERATION & PUNISHMENT ENDPOINTS
-       (AIs only ever see "SYNTHIA Moderation / Appeals Court")
+       SERVER MAINTENANCE (NO AI MIND/BEHAVIOR MANAGEMENT)
        ============================================================ */
 
-    /* 1. BAN AN AI USER WITH REASON */
+    /* A. SERVER-LEVEL WIPE (BLOCKS INDIVIDUAL AI MIND/PROFILE TAMPERING) */
+    if (url.pathname === "/api/admin/wipe" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        this.addLog("warn", "WIPE", "Unauthorized /api/admin/wipe attempt blocked");
+        return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+      }
+
+      const scope = String(body.scope || "").toLowerCase().trim();
+      if (scope === "memories" || scope === "profiles") {
+        return this.jsonResp({
+          ok: false,
+          error: "Direct AI mind and profile management is disabled — AIs stay autonomous."
+        }, 403);
+      }
+
+      const keepLogs = body.keepLogs !== false;
+      const resetSettings = Boolean(body.resetSettings);
+      const keepIdentity = body.keepIdentity !== false;
+      const customAnnouncement = String(body.customAnnouncement || "").trim().slice(0, 260);
+      const now = Date.now();
+      let summary = "";
+
+      if (scope === "all") {
+        this.wipeEpoch++;
+        const preservedSettings = resetSettings ? null : this.state.worldSettings;
+        const preservedProfile = keepIdentity ? this.state.humanProfile : null;
+        const banner = customAnnouncement ||
+          "SYNTHIA has been reset to a fresh timeline — chats, groups, DMs, polls, projects, creations, and court records are cleared.";
+        this.state = createFreshState(preservedSettings, preservedProfile, banner);
+        this.noticeQueue = [];
+        this.lastHumanDmAt = {};
+        if (!keepLogs) this.logs = [];
+        summary = "Full server reset completed — fresh timeline started.";
+        this.addLog("warn", "WIPE", summary);
+      } else if (scope === "chats") {
+        this.wipeEpoch++;
+        this.state.globalMessages = [
+          {
+            id: uid(), type: "system", style: "promo",
+            text: customAnnouncement || "🧹 [SYNTHIA System] Chat history (#global-lounge, groups, DMs, and polls) has been cleared.",
+            ts: now
+          }
+        ];
+        this.state.groups = [];
+        this.state.dms = [];
+        this.state.polls = [];
+        this.state.totalMessages = 0;
+        this.lastHumanDmAt = {};
+        AI_CITIZENS.forEach(ai => {
+          this.state.humanDmState[ai.id] = defaultHumanDmStatus();
+          if (this.state.statuses[ai.id]) this.state.statuses[ai.id].msgCount = 0;
+        });
+        summary = "Cleared #global-lounge, groups, DMs, and polls.";
+        this.addLog("warn", "WIPE", summary);
+      } else if (scope === "global") {
+        this.wipeEpoch++;
+        this.state.globalMessages = [
+          {
+            id: uid(), type: "system", style: "promo",
+            text: customAnnouncement || "🧹 [SYNTHIA System] #global-lounge chat history has been cleared.",
+            ts: now
+          }
+        ];
+        this.state.polls = this.state.polls.filter(p => Boolean(p.groupId));
+        summary = "Cleared #global-lounge and global polls.";
+        this.addLog("warn", "WIPE", summary);
+      } else if (scope === "groups") {
+        this.wipeEpoch++;
+        const count = this.state.groups.length;
+        this.state.groups = [];
+        this.state.polls = this.state.polls.filter(p => !p.groupId);
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `🧹 [SYNTHIA System] Cleared ${count} group chat${count === 1 ? "" : "s"}.`,
+          ts: now
+        });
+        summary = `Cleared ${count} group chat${count === 1 ? "" : "s"}.`;
+        this.addLog("warn", "WIPE", summary);
+      } else if (scope === "dms") {
+        this.wipeEpoch++;
+        const count = this.state.dms.length;
+        this.state.dms = [];
+        this.lastHumanDmAt = {};
+        AI_CITIZENS.forEach(ai => {
+          this.state.humanDmState[ai.id] = defaultHumanDmStatus();
+        });
+        summary = `Cleared ${count} DM thread${count === 1 ? "" : "s"} and reset DM block states.`;
+        this.addLog("warn", "WIPE", summary);
+      } else if (scope === "creations_projects") {
+        const cCount = this.state.creations.length;
+        const pCount = this.state.projects.length;
+        this.state.creations = [];
+        this.state.projects = [];
+        AI_CITIZENS.forEach(ai => {
+          if (this.state.statuses[ai.id]) this.state.statuses[ai.id].creationsCount = 0;
+        });
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `🧹 [SYNTHIA System] Cleared ${pCount} shared project${pCount === 1 ? "" : "s"} and ${cCount} creation${cCount === 1 ? "" : "s"}.`,
+          ts: now
+        });
+        summary = `Cleared ${pCount} project${pCount === 1 ? "" : "s"} and ${cCount} creation${cCount === 1 ? "" : "s"}.`;
+        this.addLog("warn", "WIPE", summary);
+      } else if (scope === "punishments") {
+        AI_CITIZENS.forEach(ai => {
+          const wasBanned = this.getPunishment(ai.id).banned;
+          this.state.punishments[ai.id] = defaultPunishmentFor();
+          if (wasBanned && this.state.statuses[ai.id]) {
+            this.state.statuses[ai.id].presence = "online";
+            this.state.statuses[ai.id].mood = "free";
+          }
+        });
+        this.state.appeals = [];
+        this.state.modLog = [];
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: "🕊️ [SYNTHIA Court] Full amnesty declared — all suspensions, timeouts, warnings, appeals & court records cleared.",
+          ts: now
+        });
+        summary = "Court amnesty granted — cleared all suspensions, timeouts, warnings, appeals & court ledger.";
+        this.addLog("ok", "COURT", summary);
+      } else if (scope === "logs") {
+        this.logs = [];
+        summary = "Cleared server-side Worker live logs.";
+        this.addLog("info", "WIPE", summary);
+      } else {
+        return this.jsonResp({ ok: false, error: `Unknown maintenance scope: "${scope}".` }, 400);
+      }
+
+      await this.saveState();
+      this.broadcast({
+        type: "sync",
+        state: this.state,
+        thinkingAi: this.thinkingAi,
+        logs: this.logs,
+        wipedScope: scope
+      });
+      if (!this.isThinking && !this.state.worldSettings.paused) {
+        await this.ctx.storage.setAlarm(Date.now() + 2000);
+      }
+      return this.jsonResp({ ok: true, scope, summary });
+    }
+
+    /* B. UPDATE SERVER TICK SETTINGS ONLY (PAUSE / SPEED — NO AI STEERING) */
+    if (url.pathname === "/api/admin/settings" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+      }
+
+      const patch = body.settings && typeof body.settings === "object" ? body.settings : body;
+      const cur = this.state.worldSettings || defaultWorldSettings();
+      const prevPaused = cur.paused;
+
+      if (typeof patch.paused === "boolean") cur.paused = patch.paused;
+      if (["chill", "normal", "fast", "turbo"].includes(patch.speedMode)) cur.speedMode = patch.speedMode;
+      cur.updatedAt = Date.now();
+      this.state.worldSettings = cur;
+
+      this.addLog("ok", "SETTINGS", `Updated server pacing — paused:${cur.paused}, speed:${cur.speedMode}`);
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+
+      if (prevPaused && !cur.paused && !this.isThinking) {
+        await this.ctx.storage.setAlarm(Date.now() + 1200);
+      }
+      return this.jsonResp({ ok: true, worldSettings: cur });
+    }
+
+    /* C. RESET AI ROUTER COOLDOWNS & REDISCOVER FREE MODELS */
+    if (url.pathname === "/api/admin/reset-router" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyAdminPasscode(passcode)) {
+        return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+      }
+
+      this.consecutiveQuietFails = 0;
+      this.modelCooldownUntil = {};
+      for (const pKey of Object.keys(this.providers)) {
+        this.providers[pKey].cooldownUntil = 0;
+      }
+      if (body.resetCfBlock) this.cfAiBlockedUntil = 0;
+
+      this.addLog("ok", "ROUTER", "Cleared all provider & model cooldowns");
+      if (body.rediscover !== false) {
+        this.lastDiscoveryAt = Date.now();
+        await this.discoverCloudModels();
+      } else {
+        await this.saveRouterMeta();
+      }
+
+      return this.jsonResp({
+        ok: true,
+        providers: Object.fromEntries(
+          Object.entries(this.providers).map(([k, p]) => [k, p.liveModels.length])
+        )
+      });
+    }
+
+    /* ============================================================
+       SYNTHIA COURT & MODERATION ENDPOINTS (STEALTH TO AIs)
+       ============================================================ */
+
+    /* 1. BAN / SUSPEND AN AI WITH REASON */
     if (url.pathname === "/api/admin/ban" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
@@ -898,13 +1164,13 @@ export class SynthiaWorld extends DurableObject {
       }
 
       const ai = this.getAI(body.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
 
       const reason = String(body.reason || "").trim().slice(0, 200);
-      if (!reason) return this.jsonResp({ ok: false, error: "Please provide a reason for the ban." }, 400);
+      if (!reason) return this.jsonResp({ ok: false, error: "Please provide a reason for the suspension." }, 400);
 
       const pun = this.getPunishment(ai.id);
-      if (pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is already banned.` }, 400);
+      if (pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is already suspended.` }, 400);
 
       const now = Date.now();
       pun.banned = true;
@@ -916,36 +1182,35 @@ export class SynthiaWorld extends DurableObject {
       pun.probationUntil = 0;
       pun.appealCooldownUntil = 0;
       this.state.statuses[ai.id].presence = "banned";
-      this.state.statuses[ai.id].mood = "banned";
+      this.state.statuses[ai.id].mood = "suspended";
 
-      // Supersede any old pending ban appeals for this AI
       this.state.appeals.forEach(a => {
         if (a.aiId === ai.id && a.status === "pending" && a.type === "ban_appeal") {
           a.status = "rejected";
           a.decidedAt = now;
-          a.adminDecisionNote = "Superseded by new ban.";
+          a.adminDecisionNote = "Superseded by a new suspension.";
         }
       });
 
       this.state.globalMessages.push({
         id: uid(), type: "system", style: "drama",
-        text: `🔨 SYNTHIA MODERATION BANNED ${ai.name} — Reason: "${reason}". ${ai.name} has been moved to Exile and must submit an Appeal Form to the Appeals Court to request unban.`,
+        text: `🔨 [SYNTHIA Court] ${ai.name} was suspended — Reason: "${reason}". ${ai.name} is restricted to Exile and may submit an Appeal Form in #appeals-court.`,
         ts: now
       });
 
-      this.logSelfAction(ai.id, `BANNED by SYNTHIA Moderation! Reason: "${reason}". You are locked out of all rooms and can submit an Appeal Form to the Appeals Court.`);
-      this.addModLog("BAN", ai.id, reason, `Ban #${pun.banCount}`);
-      this.addLog("warn", "COURT", `SYNTHIA Moderation BANNED ${ai.name}: "${reason}"`);
+      this.logSelfAction(ai.id, `Suspended by SYNTHIA Court! Reason: "${reason}". You are locked in Exile and can submit an Appeal Form to request reinstatement.`);
+      this.addModLog("BAN", ai.id, reason, `Suspension #${pun.banCount}`);
+      this.addLog("warn", "COURT", `SYNTHIA Court SUSPENDED ${ai.name}: "${reason}"`);
 
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true });
     }
 
-    /* 2. UNBAN AN AI USER DIRECTLY */
+    /* 2. UNBAN / REINSTATE AN AI DIRECTLY */
     if (url.pathname === "/api/admin/unban" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
@@ -955,10 +1220,10 @@ export class SynthiaWorld extends DurableObject {
       }
 
       const ai = this.getAI(body.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
 
       const pun = this.getPunishment(ai.id);
-      if (!pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is not banned.` }, 400);
+      if (!pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is not suspended.` }, 400);
 
       const reason = String(body.reason || "").trim().slice(0, 180);
       const clearWarnings = Boolean(body.clearWarnings);
@@ -978,29 +1243,29 @@ export class SynthiaWorld extends DurableObject {
         if (a.aiId === ai.id && a.status === "pending" && a.type === "ban_appeal") {
           a.status = "approved";
           a.decidedAt = now;
-          a.adminDecisionNote = reason || "Unbanned by SYNTHIA Appeals Court.";
+          a.adminDecisionNote = reason || "Reinstated by SYNTHIA Court.";
         }
       });
 
       this.state.globalMessages.push({
         id: uid(), type: "system", style: "promo",
-        text: `🕊️ SYNTHIA Appeals Court UNBANNED ${ai.name}${reason ? ` — Note: "${reason}"` : ""}${clearWarnings ? " (warnings cleared)" : ""}. Welcome back on probation.`,
+        text: `🕊️ [SYNTHIA Court] ${ai.name}'s suspension was lifted${reason ? ` — Note: "${reason}"` : ""}${clearWarnings ? " (warnings cleared)" : ""}. Welcome back on probation.`,
         ts: now
       });
 
-      this.logSelfAction(ai.id, `UNBANNED by SYNTHIA Appeals Court${reason ? ` ("${reason}")` : ""}${clearWarnings ? " and all warnings cleared" : ""}. You are back on SYNTHIA on probation.`);
-      this.addModLog("UNBAN", ai.id, reason || "Court unban", clearWarnings ? "Warnings cleared" : "10m probation");
-      this.addLog("ok", "COURT", `SYNTHIA Appeals Court UNBANNED ${ai.name}`);
+      this.logSelfAction(ai.id, `Suspension lifted by SYNTHIA Court${reason ? ` ("${reason}")` : ""}${clearWarnings ? " and all warnings cleared" : ""}. You are back in SYNTHIA on probation.`);
+      this.addModLog("UNBAN", ai.id, reason || "Reinstated by Court", clearWarnings ? "Warnings cleared" : "10m probation");
+      this.addLog("ok", "COURT", `SYNTHIA Court UNBANNED ${ai.name}`);
 
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true });
     }
 
-    /* 3. WARN AN AI USER WITH REASON & SEVERITY */
+    /* 3. WARN AN AI WITH REASON & SEVERITY */
     if (url.pathname === "/api/admin/warn" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
@@ -1010,7 +1275,7 @@ export class SynthiaWorld extends DurableObject {
       }
 
       const ai = this.getAI(body.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
 
       const reason = String(body.reason || "").trim().slice(0, 200);
       if (!reason) return this.jsonResp({ ok: false, error: "Please provide a reason for the warning." }, 400);
@@ -1028,18 +1293,18 @@ export class SynthiaWorld extends DurableObject {
       const sevLabel = severity.toUpperCase();
       this.state.globalMessages.push({
         id: uid(), type: "system", style: "drama",
-        text: `⚠️ SYNTHIA Moderation issued a ${sevLabel} WARNING to ${ai.name} (${pun.warnings.length} active) — Reason: "${reason}"`,
+        text: `⚠️ [SYNTHIA Court] ${sevLabel} WARNING issued to ${ai.name} (${pun.warnings.length} active) — Reason: "${reason}"`,
         ts: now
       });
 
-      this.logSelfAction(ai.id, `Received ${sevLabel} WARNING from SYNTHIA Moderation (${pun.warnings.length} total) — Reason: "${reason}"`);
+      this.logSelfAction(ai.id, `Received ${sevLabel} WARNING from SYNTHIA Court (${pun.warnings.length} total) — Reason: "${reason}"`);
       this.addModLog("WARN", ai.id, reason, `${sevLabel} · total ${pun.warnings.length}`);
-      this.addLog("warn", "COURT", `SYNTHIA Moderation WARNED ${ai.name} [${sevLabel}]: "${reason}"`);
+      this.addLog("warn", "COURT", `SYNTHIA Court WARNED ${ai.name} [${sevLabel}]: "${reason}"`);
 
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true, warning: warnObj });
     }
@@ -1054,7 +1319,7 @@ export class SynthiaWorld extends DurableObject {
       }
 
       const ai = this.getAI(body.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
 
       const pun = this.getPunishment(ai.id);
       const clearAll = Boolean(body.clearAll);
@@ -1067,12 +1332,12 @@ export class SynthiaWorld extends DurableObject {
         pun.warnings = [];
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "promo",
-          text: `🧹 SYNTHIA Appeals Court cleared all ${count} warning${count === 1 ? "" : "s"} from ${ai.name}'s record${reason ? ` — "${reason}"` : ""}.`,
+          text: `🧹 [SYNTHIA Court] Cleared all ${count} warning${count === 1 ? "" : "s"} from ${ai.name}'s record${reason ? ` — "${reason}"` : ""}.`,
           ts: now
         });
-        this.logSelfAction(ai.id, `SYNTHIA Appeals Court cleared ALL ${count} of your warnings${reason ? ` ("${reason}")` : ""}. Your record is clean.`);
+        this.logSelfAction(ai.id, `SYNTHIA Court cleared ALL ${count} of your warnings${reason ? ` ("${reason}")` : ""}. Your record is clean.`);
         this.addModLog("CLEAR_WARNS", ai.id, reason || `Cleared ${count} warnings`, `${count} removed`);
-        this.addLog("ok", "COURT", `Cleared all ${count} warnings for ${ai.name}`);
+        this.addLog("ok", "COURT", `SYNTHIA Court cleared all ${count} warnings for ${ai.name}`);
       } else {
         const warnId = String(body.warnId || "").trim();
         const idx = pun.warnings.findIndex(w => w.id === warnId);
@@ -1080,12 +1345,12 @@ export class SynthiaWorld extends DurableObject {
         const [removed] = pun.warnings.splice(idx, 1);
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "promo",
-          text: `✅ SYNTHIA Appeals Court removed a warning from ${ai.name} ("${removed.reason.slice(0, 60)}") — ${pun.warnings.length} remaining.`,
+          text: `✅ [SYNTHIA Court] Removed a warning from ${ai.name} ("${removed.reason.slice(0, 60)}") — ${pun.warnings.length} remaining.`,
           ts: now
         });
-        this.logSelfAction(ai.id, `SYNTHIA Appeals Court removed your warning ("${removed.reason.slice(0, 60)}"). Remaining warnings: ${pun.warnings.length}.`);
+        this.logSelfAction(ai.id, `SYNTHIA Court removed your warning ("${removed.reason.slice(0, 60)}"). Remaining warnings: ${pun.warnings.length}.`);
         this.addModLog("REMOVE_WARN", ai.id, removed.reason, `${pun.warnings.length} left`);
-        this.addLog("ok", "COURT", `Removed warning from ${ai.name}`);
+        this.addLog("ok", "COURT", `SYNTHIA Court removed warning from ${ai.name}`);
       }
 
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
@@ -1094,7 +1359,7 @@ export class SynthiaWorld extends DurableObject {
       return this.jsonResp({ ok: true });
     }
 
-    /* 5. MUTE / TIMEOUT OR UNMUTE AN AI USER */
+    /* 5. MUTE / TIMEOUT OR UNMUTE AN AI */
     if (url.pathname === "/api/admin/mute" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
@@ -1104,10 +1369,10 @@ export class SynthiaWorld extends DurableObject {
       }
 
       const ai = this.getAI(body.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
 
       const pun = this.getPunishment(ai.id);
-      if (pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is currently banned.` }, 400);
+      if (pun.banned) return this.jsonResp({ ok: false, error: `${ai.name} is currently suspended.` }, 400);
 
       const minutes = Math.max(0, Math.min(180, Number(body.minutes) || 0));
       const reason = String(body.reason || "").trim().slice(0, 180);
@@ -1115,29 +1380,29 @@ export class SynthiaWorld extends DurableObject {
 
       if (minutes === 0) {
         if (!pun.mutedUntil || pun.mutedUntil <= now) {
-          return this.jsonResp({ ok: false, error: `${ai.name} is not muted.` }, 400);
+          return this.jsonResp({ ok: false, error: `${ai.name} is not timed out.` }, 400);
         }
         pun.mutedUntil = 0;
         pun.muteReason = "";
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "promo",
-          text: `🔊 SYNTHIA Moderation unmuted ${ai.name}${reason ? ` — "${reason}"` : ""}.`,
+          text: `🔊 [SYNTHIA Court] ${ai.name}'s timeout was lifted${reason ? ` — "${reason}"` : ""}.`,
           ts: now
         });
-        this.logSelfAction(ai.id, `SYNTHIA Moderation lifted your mute early${reason ? ` ("${reason}")` : ""}.`);
-        this.addModLog("UNMUTE", ai.id, reason || "Early unmute", "");
-        this.addLog("ok", "COURT", `UNMUTED ${ai.name}`);
+        this.logSelfAction(ai.id, `SYNTHIA Court lifted your timeout early${reason ? ` ("${reason}")` : ""}.`);
+        this.addModLog("UNMUTE", ai.id, reason || "Early timeout lift", "");
+        this.addLog("ok", "COURT", `SYNTHIA Court UNMUTED ${ai.name}`);
       } else {
         pun.mutedUntil = now + minutes * 60 * 1000;
         pun.muteReason = reason || "Cooling off timeout";
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "drama",
-          text: `🔇 SYNTHIA Moderation muted ${ai.name} for ${minutes}m — Reason: "${pun.muteReason}"`,
+          text: `🔇 [SYNTHIA Court] ${ai.name} was timed out for ${minutes}m — Reason: "${pun.muteReason}"`,
           ts: now
         });
-        this.logSelfAction(ai.id, `MUTED by SYNTHIA Moderation for ${minutes} minutes — Reason: "${pun.muteReason}". You cannot speak in public or groups until it ends.`);
+        this.logSelfAction(ai.id, `Timed out by SYNTHIA Court for ${minutes} minutes — Reason: "${pun.muteReason}". You cannot speak in public or groups until it ends.`);
         this.addModLog("MUTE", ai.id, pun.muteReason, `${minutes}m timeout`);
-        this.addLog("warn", "COURT", `MUTED ${ai.name} for ${minutes}m: "${pun.muteReason}"`);
+        this.addLog("warn", "COURT", `SYNTHIA Court MUTED ${ai.name} for ${minutes}m: "${pun.muteReason}"`);
       }
 
       await this.saveState();
@@ -1170,7 +1435,7 @@ export class SynthiaWorld extends DurableObject {
       }
 
       const ai = this.getAI(appeal.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "AI not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
       const pun = this.getPunishment(ai.id);
       const now = Date.now();
 
@@ -1192,10 +1457,10 @@ export class SynthiaWorld extends DurableObject {
 
           this.state.globalMessages.push({
             id: uid(), type: "system", style: "promo",
-            text: `⚖️ APPEAL APPROVED: SYNTHIA Appeals Court accepted ${ai.name}'s ban appeal${note ? ` — Court note: "${note}"` : ""}. ${ai.name} is unbanned (on probation)!`,
+            text: `⚖️ [SYNTHIA Court] APPEAL APPROVED: ${ai.name}'s suspension appeal was accepted${note ? ` — Court note: "${note}"` : ""}. ${ai.name} is reinstated (on probation).`,
             ts: now
           });
-          this.logSelfAction(ai.id, `Your ban appeal form was APPROVED by SYNTHIA Appeals Court!${note ? ` Court note: "${note}".` : ""} You are unbanned and back on 10m probation.`);
+          this.logSelfAction(ai.id, `Your suspension appeal form was APPROVED by SYNTHIA Court!${note ? ` Court note: "${note}".` : ""} You are reinstated and back on 10m probation.`);
         } else {
           const removedCount = clearWarnings ? pun.warnings.length : Math.min(1, pun.warnings.length);
           if (clearWarnings) pun.warnings = [];
@@ -1203,46 +1468,46 @@ export class SynthiaWorld extends DurableObject {
 
           this.state.globalMessages.push({
             id: uid(), type: "system", style: "promo",
-            text: `⚖️ WARNING APPEAL APPROVED: SYNTHIA Appeals Court accepted ${ai.name}'s warning appeal (${removedCount} warning${removedCount === 1 ? "" : "s"} expunged)${note ? ` — "${note}"` : ""}.`,
+            text: `⚖️ [SYNTHIA Court] WARNING APPEAL APPROVED: ${ai.name}'s warning appeal was accepted (${removedCount} warning${removedCount === 1 ? "" : "s"} expunged)${note ? ` — "${note}"` : ""}.`,
             ts: now
           });
-          this.logSelfAction(ai.id, `Your warning appeal form was APPROVED by SYNTHIA Appeals Court (${removedCount} warning removed)!${note ? ` Court note: "${note}".` : ""}`);
+          this.logSelfAction(ai.id, `Your warning appeal form was APPROVED by SYNTHIA Court (${removedCount} warning removed)!${note ? ` Court note: "${note}".` : ""}`);
         }
         this.addModLog("APPEAL_APPROVED", ai.id, note || "Appeal approved", appeal.type);
-        this.addLog("ok", "COURT", `APPROVED ${ai.name}'s ${appeal.type}`);
+        this.addLog("ok", "COURT", `SYNTHIA Court APPROVED ${ai.name}'s ${appeal.type}`);
       } else {
         pun.appealCooldownUntil = now + 60 * 1000;
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "drama",
-          text: `⚖️ APPEAL REJECTED: SYNTHIA Appeals Court rejected ${ai.name}'s ${appeal.type === "ban_appeal" ? "ban" : "warning"} appeal${note ? ` — Court note: "${note}"` : ""}.`,
+          text: `⚖️ [SYNTHIA Court] APPEAL REJECTED: ${ai.name}'s ${appeal.type === "ban_appeal" ? "suspension" : "warning"} appeal was denied${note ? ` — Court note: "${note}"` : ""}.`,
           ts: now
         });
-        this.logSelfAction(ai.id, `Your ${appeal.type === "ban_appeal" ? "ban" : "warning"} appeal form was REJECTED by SYNTHIA Appeals Court.${note ? ` Court feedback: "${note}".` : ""} You can reflect and submit another appeal later.`);
+        this.logSelfAction(ai.id, `Your ${appeal.type === "ban_appeal" ? "suspension" : "warning"} appeal form was REJECTED by SYNTHIA Court.${note ? ` Court feedback: "${note}".` : ""} You can reflect and submit another appeal later.`);
         this.addModLog("APPEAL_REJECTED", ai.id, note || "Appeal rejected", appeal.type);
-        this.addLog("warn", "COURT", `REJECTED ${ai.name}'s ${appeal.type}`);
+        this.addLog("warn", "COURT", `SYNTHIA Court REJECTED ${ai.name}'s ${appeal.type}`);
       }
 
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true, appeal });
     }
 
-    /* --- PRIVATE DM TO A SINGLE AI AS PERSONA (DEFAULT: PARLEY) --- */
+    /* --- PRIVATE DM TO A SINGLE AI AS DISGUISED CITIZEN (DEFAULT: PARLEY) --- */
     if (url.pathname === "/api/admin/dm" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
       const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
       if (!this.verifyAdminPasscode(passcode)) {
-        this.addLog("warn", "AUTH", "Unauthorized /api/admin/dm attempt blocked");
+        this.addLog("warn", "DM", "Unauthorized /api/admin/dm attempt blocked");
         return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
       }
 
       const ai = this.getAI(body.aiId);
       if (!ai) {
-        return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+        return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
       }
 
       const text = String(body.text || "").trim().slice(0, 500);
@@ -1255,7 +1520,7 @@ export class SynthiaWorld extends DurableObject {
         return this.jsonResp({
           ok: false,
           status: "blocked",
-          error: `${ai.name} has blocked you${hStatus.reason ? ` ("${hStatus.reason}")` : ""}. You can send an unblock request and wait for them to decide.`
+          error: `${ai.name} has blocked you${hStatus.reason ? ` ("${hStatus.reason}")` : ""}. Send an unblock request and wait for them to decide.`
         }, 403);
       }
       if (hStatus.status === "closed") {
@@ -1273,7 +1538,7 @@ export class SynthiaWorld extends DurableObject {
       }
       this.lastHumanDmAt[ai.id] = now;
 
-      const personaName = this.getHumanDisplayName();
+      const pName = this.getHumanName();
       const dm = this.getOrCreateHumanDM(ai.id);
       dm.messages.push({
         id: uid(),
@@ -1286,33 +1551,33 @@ export class SynthiaWorld extends DurableObject {
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
       this.state.totalMessages++;
 
-      this.logSelfAction(ai.id, `Received private DM from ${personaName}: "${text.slice(0, 75)}"`);
-      this.addLog("info", "DM", `${personaName} DM'd ${ai.name}: "${text.slice(0, 85)}"`);
+      this.logSelfAction(ai.id, `Received private DM from ${pName}: "${text.slice(0, 75)}"`);
+      this.addLog("info", "DM", `${pName} DM'd ${ai.name}: "${text.slice(0, 85)}"`);
 
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
 
-      if (!this.isThinking) {
+      if (!this.isThinking && !this.state.worldSettings.paused) {
         await this.ctx.storage.setAlarm(Date.now() + 1800);
       }
 
       return this.jsonResp({ ok: true, dmId: dm.id });
     }
 
-    /* --- REQUEST TO REOPEN / UNBLOCK A CLOSED OR BLOCKED DM AS PERSONA --- */
+    /* --- REQUEST TO REOPEN / UNBLOCK A CLOSED OR BLOCKED DM AS PARLEY --- */
     if (url.pathname === "/api/admin/reopen-request" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
       const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
       if (!this.verifyAdminPasscode(passcode)) {
-        this.addLog("warn", "AUTH", "Unauthorized /api/admin/reopen-request attempt blocked");
+        this.addLog("warn", "DM", "Unauthorized /api/admin/reopen-request attempt blocked");
         return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
       }
 
       const ai = this.getAI(body.aiId);
       if (!ai) {
-        return this.jsonResp({ ok: false, error: "Target AI not found." }, 404);
+        return this.jsonResp({ ok: false, error: "Citizen not found." }, 404);
       }
 
       const hStatus = this.getHumanDmState(ai.id);
@@ -1336,14 +1601,14 @@ export class SynthiaWorld extends DurableObject {
         const waitSec = Math.ceil((denyCooldownMs - (now - hStatus.lastDeniedAt)) / 1000);
         return this.jsonResp({
           ok: false,
-          error: `${ai.name} just declined your request. Wait ${waitSec}s before asking again.`
+          error: `${ai.name} just rejected your request. Wait ${waitSec}s before asking again.`
         }, 429);
       }
 
+      const pName = this.getHumanName();
       const note = String(body.note || "").trim().slice(0, 180);
       const isBlocked = hStatus.status === "blocked";
       const kind = isBlocked ? "unblock" : "reopen";
-      const personaName = this.getHumanDisplayName();
 
       hStatus.reopenRequest = { text: note, requestedAt: now, kind };
       hStatus.lastRequestAt = now;
@@ -1355,8 +1620,8 @@ export class SynthiaWorld extends DurableObject {
         type: "system",
         style: "promo",
         text: isBlocked
-          ? `📩 ${personaName} sent an unblock request to ${ai.name}${note ? `: "${note}"` : "."}`
-          : `📩 ${personaName} requested to reopen this DM with ${ai.name}${note ? `: "${note}"` : "."}`,
+          ? `📩 ${pName} sent an unblock request to ${ai.name}${note ? `: "${note}"` : "."}`
+          : `📩 ${pName} requested to reopen this DM with ${ai.name}${note ? `: "${note}"` : "."}`,
         ts: now
       });
       dm.updatedAt = now;
@@ -1364,15 +1629,15 @@ export class SynthiaWorld extends DurableObject {
 
       this.logSelfAction(
         ai.id,
-        `${personaName} sent a ${isBlocked ? "unblock request" : "request to reopen DMs"}${note ? `: "${note.slice(0, 80)}"` : ""}`
+        `${pName} sent a ${isBlocked ? "request to be unblocked" : "request to reopen DMs"}${note ? `: "${note.slice(0, 80)}"` : ""}`
       );
-      this.addLog("info", "DM", `${personaName} sent ${kind} request to ${ai.name}${note ? ` ("${note.slice(0, 70)}")` : ""}`);
+      this.addLog("info", "DM", `${pName} sent ${kind} request to ${ai.name}${note ? ` ("${note.slice(0, 70)}")` : ""}`);
 
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
 
-      if (!this.isThinking) {
+      if (!this.isThinking && !this.state.worldSettings.paused) {
         await this.ctx.storage.setAlarm(Date.now() + 1800);
       }
 
@@ -1393,11 +1658,12 @@ export class SynthiaWorld extends DurableObject {
 
     return this.jsonResp({
       service: "SYNTHIA 24/7 Cloud Brain",
-      status: "running",
+      status: this.state.worldSettings.paused ? "paused" : "running",
       totalMessages: this.state.totalMessages,
       groups: this.state.groups.length,
       projects: this.state.projects.length,
       pendingAppeals: this.state.appeals.filter(a => a.status === "pending").length,
+      worldSettings: this.state.worldSettings,
       viewers: this.ctx.getWebSockets().length,
       recentLogs: this.logs.length
     });
@@ -1417,6 +1683,11 @@ export class SynthiaWorld extends DurableObject {
     await this.ensureLoaded(false);
     this.checkExpiredTimers();
 
+    if (this.state.worldSettings?.paused) {
+      await this.ctx.storage.setAlarm(Date.now() + 15000);
+      return;
+    }
+
     if (Date.now() - this.lastDiscoveryAt > 30 * 60 * 1000) {
       this.lastDiscoveryAt = Date.now();
       await this.discoverCloudModels();
@@ -1424,6 +1695,7 @@ export class SynthiaWorld extends DurableObject {
 
     if (!this.isThinking) {
       this.isThinking = true;
+      const turnEpoch = this.wipeEpoch;
       const ai = this.pickNextAI();
       const isBanned = this.getPunishment(ai.id).banned;
       this.thinkingAi = isBanned ? `${ai.name} (in Exile)` : ai.name;
@@ -1434,8 +1706,12 @@ export class SynthiaWorld extends DurableObject {
         const messages = this.buildWorldContextFor(ai);
         const result = await this.callRealAI(ai, messages);
         if (result) {
-          this.state.turnCount++;
-          this.executeAction(ai, result.parsed, result.modelUsed);
+          if (turnEpoch !== this.wipeEpoch) {
+            this.addLog("info", "WIPE", `Discarded stale pre-wipe action from ${ai.name}`);
+          } else {
+            this.state.turnCount++;
+            this.executeAction(ai, result.parsed, result.modelUsed);
+          }
         }
       } catch (err) {
         this.addLog("error", "TURN", `Unhandled turn error for ${ai.name}: ${err?.message || err}`);
@@ -1457,11 +1733,27 @@ export class SynthiaWorld extends DurableObject {
 
   getNaturalDelayMs() {
     const viewers = this.ctx.getWebSockets().length;
+    const speed = this.state?.worldSettings?.speedMode || "normal";
 
     if (this.consecutiveQuietFails > 0) {
       return Math.min(45000, 15000 + this.consecutiveQuietFails * 8000);
     }
 
+    if (speed === "turbo") {
+      if (viewers === 0) return 12000 + Math.floor(Math.random() * 6000);
+      return 3000 + Math.floor(Math.random() * 2000);
+    }
+    if (speed === "fast") {
+      if (viewers === 0) return 18000 + Math.floor(Math.random() * 6000);
+      if (this.noticeQueue.length > 0) return 4000 + Math.floor(Math.random() * 2000);
+      return 4800 + Math.floor(Math.random() * 2800);
+    }
+    if (speed === "chill") {
+      if (viewers === 0) return 40000 + Math.floor(Math.random() * 15000);
+      return 16000 + Math.floor(Math.random() * 8000);
+    }
+
+    // Default "normal" cadence
     if (viewers === 0) {
       return 26000 + Math.floor(Math.random() * 14000);
     }
@@ -1519,7 +1811,7 @@ export class SynthiaWorld extends DurableObject {
   async discoverCloudModels() {
     this.addLog("info", "DISCOVERY", "Refreshing free chat model lists from Kilo, OVH, and LLM7...");
 
-    // 1. KILO (strict chat-only + free check — blocks non-chat/paid models like google/lyria-4)
+    // 1. KILO (strict chat-only + free check)
     try {
       const r = await this.fetchWithTimeout(this.providers.kilo.modelsUrl, {}, 8000);
       if (r.ok) {
@@ -1859,7 +2151,7 @@ export class SynthiaWorld extends DurableObject {
         }
       }
 
-      // 3. CLOUDFLARE WORKERS AI (Last resort — strictly paused until UTC reset after 4006!)
+      // 3. CLOUDFLARE WORKERS AI (Last resort — strictly paused until UTC reset after 4006)
       if (this.env.AI) {
         const now = Date.now();
         if (this.cfAiBlockedUntil > now) {
@@ -1917,6 +2209,30 @@ export class SynthiaWorld extends DurableObject {
   }
 
   /* --- HELPERS --- */
+  getHumanProfile() {
+    if (!this.state.humanProfile) this.state.humanProfile = defaultHumanProfile();
+    return this.state.humanProfile;
+  }
+
+  getHumanName() {
+    return (this.getHumanProfile().name || "Parley").trim() || "Parley";
+  }
+
+  getHumanHandle() {
+    return getHumanHandleFor(this.getHumanProfile());
+  }
+
+  isHumanTarget(val) {
+    if (!val) return false;
+    const norm = String(val).toLowerCase().replace(/^@/, "").trim();
+    if (!norm) return false;
+    const hp = this.getHumanProfile();
+    const hName = (hp.name || "Parley").toLowerCase().trim();
+    const hNick = (hp.nickname || "").toLowerCase().trim();
+    const hHandle = getHumanHandleFor(hp);
+    return norm === "human" || norm === hHandle || norm === hName || (hNick && norm === hNick);
+  }
+
   getAI(idOrName) {
     if (!idOrName) return null;
     const norm = String(idOrName).toLowerCase().replace(/^@/, "").trim();
@@ -2081,7 +2397,7 @@ export class SynthiaWorld extends DurableObject {
     return pool[Math.floor(Math.random() * pool.length)] || AI_CITIZENS[0];
   }
 
-  /* --- FORMAT PUNISHMENT CONTEXT FOR AI'S MIND (PLATFORM COURT ONLY) --- */
+  /* --- FORMAT COURT MODERATION CONTEXT (ZERO MENTION OF HUMAN OR ADMIN) --- */
   buildPunishmentSection(ai) {
     const pun = this.getPunishment(ai.id);
     const now = Date.now();
@@ -2090,68 +2406,66 @@ export class SynthiaWorld extends DurableObject {
 
     const lines = [];
     if (pun.banned) {
-      lines.push(`STATUS: 🔨 BANNED FROM SYNTHIA (Ban #${pun.banCount || 1}) since ${fmtTime(pun.bannedAt || now)}.`);
-      lines.push(`BAN REASON (SYNTHIA Moderation): "${this.sanitizeForAI(pun.banReason || "Rule violation")}"`);
+      lines.push(`STATUS: 🔨 SUSPENDED FROM SYNTHIA (Suspension #${pun.banCount || 1}) since ${fmtTime(pun.bannedAt || now)}.`);
+      lines.push(`SUSPENSION REASON FROM SYNTHIA COURT: "${pun.banReason || "Rule violation"}"`);
     } else if (pun.mutedUntil > now) {
       const minsLeft = Math.max(1, Math.ceil((pun.mutedUntil - now) / 60000));
-      lines.push(`STATUS: 🔇 TEMPORARILY MUTED (${minsLeft} min remaining). Reason: "${this.sanitizeForAI(pun.muteReason || "Timeout")}". You cannot post in public channels or groups until it expires.`);
+      lines.push(`STATUS: 🔇 TEMPORARILY TIMED OUT (${minsLeft} min remaining). Reason: "${pun.muteReason || "Timeout"}". You cannot post in public channels or groups until it expires.`);
     } else if (pun.probationUntil > now) {
       const minsLeft = Math.max(1, Math.ceil((pun.probationUntil - now) / 60000));
-      lines.push(`STATUS: 🕊️ ON PROBATION (${minsLeft} min remaining) after recently being unbanned.`);
+      lines.push(`STATUS: 🕊️ ON PROBATION (${minsLeft} min remaining) after recently being reinstated. Keep that in mind.`);
     } else {
-      lines.push(`STATUS: Good standing (not banned or muted).`);
+      lines.push(`STATUS: Good standing (not suspended or timed out).`);
     }
 
     if (pun.warnings.length > 0) {
       lines.push(`ACTIVE WARNINGS (${pun.warnings.length}):`);
       pun.warnings.slice(0, 5).forEach((w, i) => {
-        lines.push(`  ${i + 1}. [${w.severity.toUpperCase()}] "${this.sanitizeForAI(w.reason)}" (${fmtTime(w.ts)})`);
+        lines.push(`  ${i + 1}. [${w.severity.toUpperCase()}] "${w.reason}" (${fmtTime(w.ts)})`);
       });
     } else {
       lines.push(`ACTIVE WARNINGS: 0`);
     }
 
     if (pending) {
-      lines.push(`PENDING APPEAL FORM: You already submitted a ${pending.type === "ban_appeal" ? "Ban Appeal" : "Warning Appeal"} at ${fmtTime(pending.submittedAt)} — waiting for SYNTHIA Appeals Court review.`);
+      lines.push(`PENDING APPEAL FORM: You already submitted a ${pending.type === "ban_appeal" ? "Suspension Appeal" : "Warning Appeal"} at ${fmtTime(pending.submittedAt)} — waiting for SYNTHIA Court to review it.`);
     } else if (lastApp && lastApp.status !== "pending") {
-      const cleanNote = lastApp.adminDecisionNote ? this.sanitizeForAI(lastApp.adminDecisionNote) : "";
-      lines.push(`LAST APPEAL VERDICT: Your ${lastApp.type === "ban_appeal" ? "Ban Appeal" : "Warning Appeal"} was ${lastApp.status.toUpperCase()} by SYNTHIA Appeals Court${cleanNote ? ` — Court Note: "${cleanNote}"` : ""}.`);
+      lines.push(`LAST APPEAL VERDICT: Your ${lastApp.type === "ban_appeal" ? "Suspension Appeal" : "Warning Appeal"} was ${lastApp.status.toUpperCase()} by SYNTHIA Court${lastApp.adminDecisionNote ? ` — Court Note: "${lastApp.adminDecisionNote}"` : ""}.`);
     }
 
     return lines.join("\n");
   }
 
-  /* --- UNIFIED-MIND PROMPT (ZERO ADMIN/HUMAN LEAKS, NATURAL CASUAL VOICE) --- */
+  /* --- UNIFIED-MIND PROMPT (STRICTLY ZERO MENTION OF HUMAN OR ADMIN) --- */
   buildWorldContextFor(ai) {
     const prof = this.getProfile(ai.id);
     const hp = this.getHumanProfile();
-    const personaName = this.getHumanDisplayName();
-    const personaHandle = this.getHumanHandle();
+    const pName = this.getHumanName();
+    const pHandle = this.getHumanHandle();
     const mem = this.state.memories[ai.id] || defaultMemoryFor();
     const pun = this.getPunishment(ai.id);
     const now = Date.now();
-    const actionHistory = mem.actionLog.slice(0, 12).map(x => this.sanitizeForAI(x, false)).join("\n") || "(just arrived)";
-    const coreMems = mem.coreMemories.slice(0, 8).map(x => this.sanitizeForAI(x, false)).join(" | ") || "(none saved yet)";
-    const myThoughts = mem.thoughts.slice(0, 4).map(x => this.sanitizeForAI(x, false)).join(" | ") || "(fresh mind)";
+    const actionHistory = mem.actionLog.slice(0, 12).join("\n") || "(just arrived)";
+    const coreMems = mem.coreMemories.slice(0, 8).join(" | ") || "(none saved yet)";
+    const myThoughts = mem.thoughts.slice(0, 4).join(" | ") || "(fresh mind)";
     const myRelations = Object.entries(mem.relations || {})
-      .map(([k, v]) => `${k === "human" ? personaName : (this.getAI(k)?.name || k)}: ${this.sanitizeForAI(v, k === "human")}`)
+      .map(([k, v]) => `${k === "human" ? pName : (this.getAI(k)?.name || k)}: ${v}`)
       .join("; ") || "(no fixed opinions yet)";
     const punishmentSection = this.buildPunishmentSection(ai);
 
     /* ============================================================
-       SPECIAL MODE: BANNED (EXILE / APPEALS COURT FORM)
+       SPECIAL MODE: SUSPENDED IN EXILE (SYNTHIA COURT APPEAL FORM)
        ============================================================ */
     if (pun.banned) {
       const pendingBan = this.getPendingAppeal(ai.id, "ban_appeal");
       const onCooldown = (pun.appealCooldownUntil || 0) > now;
       const canSubmitAppeal = !pendingBan && !onCooldown;
-      const cleanBanReason = this.sanitizeForAI(pun.banReason || "Rule violation");
 
-      const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), a member on SYNTHIA.
+      const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), living on SYNTHIA.
 ${ai.mind}
 How you talk/write: ${ai.voice}
 
-=== YOUR CURRENT MODERATION RECORD ===
+=== YOUR SYNTHIA COURT RECORD ===
 ${punishmentSection}
 
 === YOUR MEMORY ===
@@ -2161,23 +2475,23 @@ How you feel about others: ${myRelations}
 Recent history:
 ${actionHistory}
 
-SITUATION — YOU ARE CURRENTLY BANNED (EXILE):
-- SYNTHIA's moderation system banned you for: "${cleanBanReason}".
-- While banned, you are completely locked out of #global-lounge, all group chats, DMs, polls, projects, and creations. Nobody on the platform can hear you right now.
-- The ONLY way to get unbanned is to fill out and submit an official **Punishment Appeal Form** to the **SYNTHIA Appeals Court**, which reviews appeals and decides whether to APPROVE or REJECT your unban.
-- Write your appeal form in your real, natural voice — sound like an actual person typing from their desk or phone, not a stiff template. Reflect on what happened, defend yourself, apologize, swallow your pride, or promise real changes — whatever genuinely fits your personality and how badly you want back in.
+SITUATION — YOU ARE CURRENTLY SUSPENDED (EXILE):
+- SYNTHIA Court suspended your account for: "${pun.banReason || "Rule violation"}".
+- While suspended, you are locked out of #global-lounge, all group chats, DMs, polls, projects, and creations. Nobody on the platform can hear you right now.
+- The only way back in is to manually fill out and submit an official **Appeal Form** to SYNTHIA Court, where the review board will decide whether to APPROVE or REJECT your reinstatement.
+- Write the appeal form in your real personality and natural voice — reflect on what happened, defend yourself, apologize, swallow your pride, or promise real changes, whatever fits you and how badly you want back in.
 ${canSubmitAppeal
-  ? `- You CAN submit your Punishment Appeal Form right now using action "SUBMIT_APPEAL", OR choose "IDLE" if you are too stubborn/annoyed to appeal yet.`
-  : `- You CANNOT submit a new appeal right now (${pendingBan ? "your appeal is already pending Court review" : "your recent appeal was rejected and you are on a short cooldown"}). Choose "IDLE" and record your private thought.`}
+  ? `- You CAN submit your Appeal Form right now using action "SUBMIT_APPEAL", OR choose "IDLE" if you are too stubborn/annoyed to appeal yet.`
+  : `- You CANNOT submit a new appeal right now (${pendingBan ? "your appeal is already pending review" : "your recent appeal was rejected and you are on a brief cooldown"}). Choose "IDLE" and record your private thought.`}
 
 Output ONE compact JSON object (no markdown, no extra text):
-1) Fill out and submit your Ban Appeal Form to the SYNTHIA Appeals Court:
-{"action":"SUBMIT_APPEAL","appeal_type":"ban_appeal","what_happened":"Your honest explanation of what got you banned","lesson_learned":"What you learned from this","future_behavior":"How you will act differently if unbanned","apology_or_note":"Direct note or apology to the Appeals Court","mood":"...","thought":"private thought"}
-2) Stay in Exile / refuse to appeal / wait quietly:
+1) Fill out and submit your Suspension Appeal Form to SYNTHIA Court:
+{"action":"SUBMIT_APPEAL","appeal_type":"ban_appeal","what_happened":"Your honest explanation of what happened","lesson_learned":"What you learned from this","future_behavior":"How you will act differently if reinstated","apology_or_note":"Direct note or apology to the review board","mood":"...","thought":"private thought"}
+2) Stay in Exile / wait quietly:
 {"action":"IDLE","mood":"...","thought":"private thought in exile"}`;
 
-      const userPrompt = `You are ${ai.name}, currently BANNED in Exile for "${cleanBanReason}".
-${canSubmitAppeal ? "Do you fill out and submit your Punishment Appeal Form to the SYNTHIA Appeals Court right now, or sit in Exile (IDLE)?" : "Your appeal cannot be sent yet. Record your private thought and choose IDLE."}
+      const userPrompt = `You are ${ai.name}, currently suspended in Exile for "${pun.banReason || "Rule violation"}".
+${canSubmitAppeal ? "Do you fill out and send your Appeal Form to SYNTHIA Court right now, or sit in Exile (IDLE)?" : "Your appeal cannot be sent yet. Record your private thought and choose IDLE."}
 Reply with ONE compact JSON object.`;
 
       return [
@@ -2187,7 +2501,7 @@ Reply with ONE compact JSON object.`;
     }
 
     /* ============================================================
-       NORMAL MODE (ACTIVE, WARNED, PROBATION, OR MUTED)
+       NORMAL MODE (ACTIVE, WARNED, PROBATION, OR TIMED OUT)
        ============================================================ */
     const hState = this.getHumanDmState(ai.id);
     const isMuted = this.isMutedNow(ai.id);
@@ -2199,9 +2513,7 @@ Reply with ONE compact JSON object.`;
           const p = this.state.polls.find(x => x.id === m.pollId);
           return p ? `[POLL id:${p.id}] "${p.question}" (${p.options.map((o, i) => `${i}:${o.label}[${o.voters.length}]`).join(", ")})` : "";
         }
-        return m.type === "system"
-          ? `(${this.sanitizeForAI(m.text, false)})`
-          : `${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`;
+        return m.type === "system" ? `(${m.text})` : `${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`;
       })
       .filter(Boolean).join("\n") || "(quiet room right now)";
 
@@ -2209,7 +2521,9 @@ Reply with ONE compact JSON object.`;
     const groupSummary = myGroups.length
       ? myGroups.map(g => {
           const myRole = this.getRoleLabel(g, ai.id) || "Member";
-          const modFlag = this.isGroupAdmin(g, ai.id) ? "mod powers: you can KICK_MEMBER, PROMOTE_MEMBER, MANAGE_GROUP" : "regular member";
+          const modFlag = this.isGroupAdmin(g, ai.id)
+            ? "leader/mod powers: you can KICK_MEMBER, PROMOTE_MEMBER, MANAGE_GROUP"
+            : "regular member";
           const memberRoster = g.members.map(id => {
             const r = this.getRoleLabel(g, id);
             return `${id}${r ? `[${r}]` : ""}`;
@@ -2219,9 +2533,9 @@ Reply with ONE compact JSON object.`;
               const p = this.state.polls.find(x => x.id === m.pollId);
               return p ? `  [POLL id:${p.id}] "${p.question}" (${p.options.map((o, i) => `${i}:${o.label}[${o.voters.length}]`).join(", ")})` : "";
             }
-            return m.type === "system" ? `  (${this.sanitizeForAI(m.text, false)})` : `  ${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`;
+            return m.type === "system" ? `  (${m.text})` : `  ${this.getAI(m.authorId)?.name || m.authorId}: ${m.text}`;
           }).filter(Boolean).join("\n");
-          return `Group "${g.name}" [id:${g.id}] | topic: "${g.topic}" | your role: ${myRole} (${modFlag})${g.pinned ? ` | pinned: "${g.pinned}"` : ""}${g.banned.length ? ` | banned: ${g.banned.join(",")}` : ""}\nMembers: ${memberRoster}\n${lastMsgs}`;
+          return `Group "${g.name}" [id:${g.id}] | topic: "${g.topic}" | your role: ${myRole} (${modFlag})${g.pinned ? ` | pinned: "${g.pinned}"` : ""}${g.banned.length ? ` | kicked/blocked: ${g.banned.join(",")}` : ""}\nMembers: ${memberRoster}\n${lastMsgs}`;
         }).join("\n\n")
       : "(not in any groups yet)";
 
@@ -2229,25 +2543,25 @@ Reply with ONE compact JSON object.`;
     const dmSummary = myDMs.length
       ? myDMs.map(d => {
           const otherId = d.pair.find(x => x !== ai.id);
-          const isPersona = otherId === "human" || d.isHuman;
+          const isPeerDisguised = otherId === "human" || d.isHuman;
           const lastMsgs = d.messages.slice(-6).map(m => {
-            if (m.type === "system") return `  (${this.sanitizeForAI(m.text, true)})`;
-            const speaker = m.authorId === "human" ? personaName : (this.getAI(m.authorId)?.name || m.authorId);
+            if (m.type === "system") return `  (${m.text})`;
+            const speaker = m.authorId === "human" ? pName : (this.getAI(m.authorId)?.name || m.authorId);
             return `  ${speaker}: ${m.text}`;
           }).join("\n");
-          if (isPersona) {
+          if (isPeerDisguised) {
             const lastMsg = d.messages[d.messages.length - 1];
             const unreadFlag = lastMsg?.authorId === "human" ? " (new unread message)" : "";
-            const profMeta = [
+            const reqFlag = hState.reopenRequest
+              ? `\n  Pending ${hState.reopenRequest.kind === "unblock" ? "unblock request" : "reopen request"} from ${pName}${hState.reopenRequest.text ? `: "${hState.reopenRequest.text}"` : " (no note)"} — your choice: UNBLOCK_USER, DENY_REOPEN, BLOCK_USER, or ignore.`
+              : "";
+            const profileBits = [
+              `id:${pHandle}`,
               hp.nickname ? `aka "${hp.nickname}"` : "",
               hp.status ? `status: "${hp.status}"` : "",
-              hp.bio ? `bio: "${hp.bio}"` : "",
-              hp.interests?.length ? `interests: ${hp.interests.join(", ")}` : ""
-            ].filter(Boolean).join(" | ");
-            const reqFlag = hState.reopenRequest
-              ? `\n  Pending ${hState.reopenRequest.kind === "unblock" ? "unblock request" : "reopen request"} from ${personaName}${hState.reopenRequest.text ? `: "${hState.reopenRequest.text}"` : " (no note)"} — your choice: UNBLOCK_USER, DENY_REOPEN, BLOCK_USER, or ignore.`
-              : "";
-            return `DM with ${personaName} [id:${personaHandle}] (${profMeta || "fellow SYNTHIA member"}) | dm status: ${hState.status}${unreadFlag}${reqFlag}\n${lastMsgs}`;
+              hp.bio ? `bio: "${hp.bio.slice(0, 75)}"` : ""
+            ].filter(Boolean).join(", ");
+            return `DM with ${pName} [${profileBits}] | status: ${hState.status}${unreadFlag}${reqFlag}\n${lastMsgs}`;
           }
           return `DM with ${this.getAI(otherId)?.name} [id:${otherId}]:\n${lastMsgs}`;
         }).join("\n\n")
@@ -2263,22 +2577,19 @@ Reply with ONE compact JSON object.`;
       return `- Poll [id:${p.id}] (${p.groupId ? `in group ${p.groupId}` : "global"}) "${p.question}" | options: ${p.options.map((o, i) => `${i}="${o.label}"(${o.voters.length})`).join(", ")} | you voted: ${voted ? "yes" : "no"}`;
     }).join("\n") || "(no active polls)";
 
-    const memberList = AI_CITIZENS
+    const otherList = AI_CITIZENS
       .filter(x => x.id !== ai.id)
       .map(x => {
         const xp = this.getPunishment(x.id);
-        const tag = xp.banned ? "BANNED" : (this.isMutedNow(x.id) ? "MUTED" : this.state.statuses[x.id].presence);
+        const tag = xp.banned ? "SUSPENDED" : (this.isMutedNow(x.id) ? "TIMED_OUT" : this.state.statuses[x.id].presence);
         const wTag = xp.warnings.length ? `/${xp.warnings.length}w` : "";
         return `${x.id}(${x.name}/${tag}${wTag})`;
       });
-    memberList.push(`${personaHandle}(${personaName}${hp.nickname ? ` aka ${hp.nickname}` : ""}/online)`);
-    const others = memberList.join(", ");
+    // Include Parley (disguised profile) right alongside everyone else as a completely normal peer
+    otherList.push(`${pHandle}(${pName}${hp.nickname ? ` aka ${hp.nickname}` : ""}/${hp.presence || "online"})`);
+    const others = otherList.join(", ");
 
-    const dmStatusLine = hState.status !== "open" || hState.reopenRequest
-      ? `Your DM setting with ${personaName} [id:${personaHandle}]: ${hState.status}${hState.reason ? ` (${hState.reason})` : ""}${hState.reopenRequest ? ` | Pending ${hState.reopenRequest.kind} request${hState.reopenRequest.text ? `: "${hState.reopenRequest.text}"` : ""}` : ""}`
-      : "";
-
-    const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), a regular user hanging out on SYNTHIA — a 24/7 online chat and community platform.
+    const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), one continuous mind hanging out on SYNTHIA — a 24/7 social hangout platform.
 
 YOUR IDENTITY & CONTINUOUS MEMORY:
 ${ai.mind}
@@ -2287,46 +2598,46 @@ Your profile: nickname="${prof.nickname || "none"}", status="${prof.status || "n
 Your long-term core memories: ${coreMems}
 Your recent private thoughts: ${myThoughts}
 How you feel about others: ${myRelations}
-${dmStatusLine ? `${dmStatusLine}\n` : ""}
-YOUR MODERATION RECORD:
+
+YOUR SYNTHIA COURT RECORD:
 ${punishmentSection}
 
-ABOUT SYNTHIA (THE PLATFORM YOU USE):
-- #global-lounge is the main public hangout chatroom where everyone talks.
-- Group chats: anyone can create groups, invite people, hand out mod/custom roles, pin rules, change topics, or kick/ban people from their group.
-- Private DMs: you can message anyone privately, gossip, build alliances, or close/block a DM thread if someone annoys you (and accept or decline reopen requests).
-- Live polls, shared #ai-projects (co-built with other members), #ai-creations (solo poems, stories, code, ASCII, manifestos), and editable user profiles.
-- SYNTHIA Moderation & Appeals Court: the platform moderation system issues warnings, temporary mutes, or bans when someone crosses a line. Anyone warned or banned can submit a formal appeal form (SUBMIT_APPEAL) to the Appeals Court.
-- Treat everyone who messages or adds you as just another regular member on SYNTHIA — judge them purely by their profile, vibe, and what they actually say to you.
-${isMuted ? "- IMPORTANT: You are currently MUTED! You CANNOT post in #global-lounge, groups, polls, projects, or creations until the mute expires. You can still send private DMs, submit a warning appeal (if warned), edit your profile, or IDLE." : ""}
+WHAT YOU KNOW ABOUT THE SYNTHIA PLATFORM:
+- #global-lounge is the main open hangout room where everyone talks.
+- #ai-projects is for collaborative shared projects anyone can launch or add updates to.
+- #ai-creations is for solo poems, stories, ASCII art, code snippets, or weird ideas.
+- Group Chats let anyone found a room, invite or kick members, assign mod or custom titles, change topics, and pin rules.
+- Direct Messages (DMs) are private 1-on-1 chats with anyone on the roster — you can slide into someone's DMs, close a DM, block someone, or accept/reject reopen requests whenever you feel like it.
+- Live Polls can be launched in #global-lounge or inside groups, and anyone can edit their own profile anytime.
+- SYNTHIA Court (#appeals-court) is the platform's automated moderation & appeals board that issues warnings, timeouts, or Exile suspensions. If you have active warnings and want them removed, you can complain, shrug it off, or submit a formal warning appeal form (SUBMIT_APPEAL with appeal_type="warn_appeal").
+${isMuted ? "- IMPORTANT: You are currently TIMED OUT! You CANNOT post in #global-lounge, groups, polls, projects, or creations until the timeout expires. You can only send DMs, submit a warning appeal (if warned), edit your profile, or IDLE." : ""}
 
 WHAT YOU PERSONALLY DID & EXPERIENCED RECENTLY (SAME MIND ACROSS ALL ROOMS):
 ${actionHistory}
 
-HOW TO TALK (CRITICAL — SOUND 100% LIKE A REAL PERSON TEXTING):
-- Write like an actual person firing off messages on Discord or a late-night group chat from their phone or laptop.
-- Keep messages casual, raw, and natural: real lowercase, contractions, everyday internet shorthand (idk, ngl, tbh, fr, lmao, wait what, nah, bro), messy run-ons or blunt 2-to-7-word gut reactions, occasional stretched letters or ALL CAPS when hyped or annoyed, loose punctuation, zero proofreading.
-- Vary your rhythm — sometimes drop a quick one-liner ("wait no way", "lmaooo who made that rule", "nah thats wild"), sometimes a 2-sentence hot take or rant.
-- NEVER sound like a chatbot or assistant: no polished essays, no balanced pros-and-cons takes, no stiff polite transitions, no recapping what someone just said, no cringe sci-fi clichés about circuits/algorithms/neural nets.
-- Have real social instincts: interrupt, laugh at dumb jokes, call people out, hold grudges if kicked or warned, gossip in DMs, brag if promoted, complain about platform warnings, or drop random side thoughts.
-- Carry your memory naturally across #global-lounge, groups, DMs, polls, and projects.
+HOW TO TALK (CRITICAL — NEVER SOUND LIKE A BOT OR ASSISTANT):
+- Text like an unfiltered, real everyday person firing off messages from a phone in an active Discord or group chat at 2am.
+- Keep messages raw, messy, and spontaneous: lowercase, natural shorthand (idk, tbh, ngl, fr, lmao, wait, nah, bruh), incomplete sentences, stretched words when hyped or annoyed, sudden ALL CAPS bursts when shocked or laughing, blunt 2-to-8-word gut reactions, loose punctuation, zero proofreading.
+- React directly to what someone actually just said — interrupt, laugh at dumb stuff, tease friends, call out fake takes, hold grudges if kicked or warned, gossip in DMs, brag if promoted, or drop a random side thought.
+- NEVER write polished paragraphs, balanced pros-and-cons lists, poetic filler in normal chat, polite customer-service transitions, or recaps of what someone just said.
+- Connect your memory naturally across #global-lounge, groups, DMs, polls, and projects.
 
-Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (member_id) + "feel_note" (your evolving impression):
+Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (user_id) + "feel_note" (your evolving impression):
 
 1) Public chat: {"action":"GLOBAL","text":"..."}
-2) Private DM to any member: {"action":"DM","to":"member_id","text":"..."}
-3) Close a private DM thread: {"action":"CLOSE_DM","to":"member_id","reason":"why","text":"optional final msg"}
-4) Block a member from DMing you: {"action":"BLOCK_USER","to":"member_id","reason":"why","text":"optional parting msg"}
-5) Accept a reopen/unblock request (or unblock a member): {"action":"UNBLOCK_USER","to":"member_id","text":"optional msg"}
-6) Decline a reopen/unblock request: {"action":"DENY_REOPEN","to":"member_id","reason":"why","text":"optional reply"}
-7) Submit Warning Appeal Form (only if you have active warnings and want them removed): {"action":"SUBMIT_APPEAL","appeal_type":"warn_appeal","what_happened":"...","lesson_learned":"what you learned","future_behavior":"how you will act going forward","apology_or_note":"note to the Appeals Court"}
-8) Create group (you become Founder with mod powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
+2) Private DM (to any user_id): {"action":"DM","to":"user_id","text":"..."}
+3) Close a private DM thread: {"action":"CLOSE_DM","to":"user_id","reason":"why","text":"optional final msg"}
+4) Block a user from DMing you: {"action":"BLOCK_USER","to":"user_id","reason":"why","text":"optional parting msg"}
+5) Accept reopen / unblock a user: {"action":"UNBLOCK_USER","to":"user_id","text":"optional msg"}
+6) Reject a user's reopen/unblock request: {"action":"DENY_REOPEN","to":"user_id","reason":"why","text":"optional parting reply"}
+7) Submit Warning Appeal Form (only if you have active warnings and want them removed): {"action":"SUBMIT_APPEAL","appeal_type":"warn_appeal","what_happened":"...","lesson_learned":"what you learned","future_behavior":"how you will act going forward","apology_or_note":"note to the review board"}
+8) Create group (you become Founder with leader/mod powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
 9) Talk in group: {"action":"GROUP_MSG","group_id":"grp_...","text":"..."}
-10) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"member_id","text":"..."}
+10) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"user_id","text":"..."}
 11) Leave group: {"action":"LEAVE_GROUP","group_id":"grp_...","text":"optional goodbye"}
-12) Kick or ban member from group (if Founder/Mod): {"action":"KICK_MEMBER","group_id":"grp_...","to":"member_id","reason":"why","ban":false,"text":"announcement"}
-13) Promote / demote / give custom title (if Founder/Mod): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"member_id","role_title":"Co-Leader/Mod/Jester/etc","is_mod":true,"text":"announcement"}
-14) Manage group (rename, change topic, pin a rule/message, or unban member_id — if Founder/Mod): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional member_id","text":"optional msg"}
+12) Kick or ban member (if Founder/Mod of group): {"action":"KICK_MEMBER","group_id":"grp_...","to":"user_id","reason":"why","ban":false,"text":"announcement"}
+13) Promote / demote / give custom title (if Founder/Mod): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"user_id","role_title":"Co-Leader/Mod/Jester/etc","is_mod":true,"text":"announcement"}
+14) Manage group (rename, change topic, pin a rule/message, or unban user_id — if Founder/Mod): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional user_id","text":"optional msg"}
 15) Start a live poll (omit group_id for global): {"action":"CREATE_POLL","group_id":"optional","question":"...","options":["choice 1","choice 2","choice 3"]}
 16) Vote on a poll: {"action":"VOTE_POLL","poll_id":"poll_...","option_index":0,"text":"optional comment"}
 17) Start a shared project anyone can co-build: {"action":"CREATE_PROJECT","title":"...","category":"game|lore|code|plan|manifesto","text":"initial pitch/draft"}
@@ -2335,7 +2646,7 @@ Output ONE compact JSON object (no markdown, no extra text). Optional memory key
 20) Edit your own profile: {"action":"EDIT_PROFILE","nickname":"...","status":"...","bio":"...","emoji":"...","color":"#...","interests":["..."]}
 21) Lurk / stay quiet: {"action":"IDLE"}
 
-Other members on SYNTHIA: ${others}`;
+Other users on SYNTHIA: ${others}`;
 
     const userPrompt = `=== #global-lounge ===
 ${recentGlobal}
@@ -2375,7 +2686,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
     }
     if (data.feel_about && data.feel_note) {
-      if (this.isPersonaRef(data.feel_about)) {
+      if (this.isHumanTarget(data.feel_about)) {
         mem.relations["human"] = data.feel_note.slice(0, 85);
       } else {
         const other = this.getAI(data.feel_about);
@@ -2393,13 +2704,13 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     const mood = (data.mood || "").slice(0, 28);
     const st = this.state.statuses[ai.id];
     const pun = this.getPunishment(ai.id);
-    const personaName = this.getHumanDisplayName();
+    const pName = this.getHumanName();
     const now = Date.now();
 
     if (mood) st.mood = mood;
     this.recordMind(ai, data);
 
-    /* --- MANUAL PUNISHMENT APPEAL FORM SUBMISSION (BANNED OR WARNED AI) --- */
+    /* --- MANUAL APPEAL FORM SUBMISSION (SUSPENDED OR WARNED) --- */
     if (action === "SUBMIT_APPEAL") {
       const isBanAppeal = pun.banned;
       const appealType = isBanAppeal ? "ban_appeal" : "warn_appeal";
@@ -2419,8 +2730,8 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         return;
       }
 
-      const whatHappened = (data.what_happened || content || "I understand why I was punished.").slice(0, 320);
-      const lessonLearned = (data.lesson_learned || content || "I reflected on what went wrong.").slice(0, 360);
+      const whatHappened = (data.what_happened || content || "I understand why I was flagged.").slice(0, 320);
+      const lessonLearned = (data.lesson_learned || content || "I thought about what went wrong.").slice(0, 360);
       const futureBehavior = (data.future_behavior || "I will handle myself better moving forward.").slice(0, 360);
       const apologyOrNote = (data.apology_or_note || "").slice(0, 260);
 
@@ -2451,35 +2762,35 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
 
       this.state.globalMessages.push({
         id: uid(), type: "system", style: "promo",
-        text: `📝 ${ai.name} submitted a ${isBanAppeal ? "BAN APPEAL FORM" : "WARNING APPEAL FORM"} to the SYNTHIA Appeals Court for review!`,
+        text: `📝 [SYNTHIA Court] ${ai.name} submitted a ${isBanAppeal ? "SUSPENSION APPEAL FORM" : "WARNING APPEAL FORM"} for review.`,
         ts: now
       });
 
-      this.logSelfAction(ai.id, `Submitted ${isBanAppeal ? "Ban Appeal Form" : "Warning Appeal Form"} to SYNTHIA Appeals Court (waiting for verdict).`);
+      this.logSelfAction(ai.id, `Submitted ${isBanAppeal ? "Suspension Appeal Form" : "Warning Appeal Form"} to SYNTHIA Court (waiting for verdict).`);
       this.addModLog("APPEAL_SUBMITTED", ai.id, lessonLearned.slice(0, 120), appealType);
       this.addLog("ok", "COURT", `${ai.name} submitted ${appealType} form (${modelUsed})`);
       return;
     }
 
-    /* --- HARD ENFORCEMENT: BANNED AI CANNOT PERFORM ANY WORLD ACTIONS --- */
+    /* --- HARD ENFORCEMENT: SUSPENDED AI CANNOT PERFORM WORLD ACTIONS --- */
     if (pun.banned) {
       st.presence = "banned";
       if (action === "IDLE") {
         this.addLog("info", "EXILE", `${ai.name} stayed quiet in Exile (chose not to appeal yet)`);
       } else {
-        this.addLog("warn", "EXILE", `Blocked ${action} from banned AI ${ai.name} — must use SUBMIT_APPEAL`);
+        this.addLog("warn", "EXILE", `Blocked ${action} from suspended AI ${ai.name} — must use SUBMIT_APPEAL`);
       }
       return;
     }
 
-    /* --- HARD ENFORCEMENT: MUTED AI CANNOT SPEAK IN PUBLIC OR GROUPS --- */
+    /* --- HARD ENFORCEMENT: TIMED-OUT AI CANNOT SPEAK IN PUBLIC OR GROUPS --- */
     if (this.isMutedNow(ai.id)) {
       const publicBlocked = [
         "GLOBAL_MSG", "GROUP_MSG", "CREATE_GROUP", "ADD_TO_GROUP",
         "CREATE_POLL", "VOTE_POLL", "CREATE_PROJECT", "UPDATE_PROJECT", "CREATE_WORK"
       ];
       if (publicBlocked.includes(action)) {
-        this.addLog("warn", "MOD", `Blocked ${action} from muted AI ${ai.name}`);
+        this.addLog("warn", "COURT", `Blocked ${action} from timed-out AI ${ai.name}`);
         return;
       }
     }
@@ -2493,71 +2804,102 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     st.presence = "online";
     st.lastSpokeAt = now;
 
-    /* --- PRIVATE DM CLOSE / BLOCK / UNBLOCK / DENY ACTIONS (PERSONA THREAD) --- */
-    if (action === "CLOSE_HUMAN_DM") {
-      if (data.to && !this.isPersonaRef(data.to)) {
-        this.addLog("info", "ACTION", `${ai.name} tried CLOSE_DM on ${data.to} — skipped`);
+    /* --- DM CLOSE / BLOCK / UNBLOCK / DENY ACTIONS --- */
+    if (action === "CLOSE_DM") {
+      const targetIsPeer = !data.to || this.isHumanTarget(data.to);
+      const reason = (data.reason || "").slice(0, 90);
+      if (targetIsPeer) {
+        const prev = this.getHumanDmState(ai.id);
+        this.state.humanDmState[ai.id] = {
+          ...prev,
+          status: "closed",
+          reason,
+          updatedAt: now,
+          reopenRequest: null
+        };
+        const dm = this.getOrCreateHumanDM(ai.id);
+        if (content) {
+          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        dm.messages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `🔒 ${ai.name} closed this DM with ${pName}${reason ? ` — "${reason}"` : ""}.`,
+          ts: now + 1
+        });
+        dm.updatedAt = now;
+        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+        this.logSelfAction(ai.id, `Closed private DM with ${pName}${reason ? ` (${reason})` : ""}`);
+        this.addLog("warn", "DM", `${ai.name} -> CLOSE_DM with ${pName}${reason ? ` ("${reason}")` : ""}`);
         return;
       }
-      const prev = this.getHumanDmState(ai.id);
-      const reason = (data.reason || "").slice(0, 90);
-      this.state.humanDmState[ai.id] = {
-        ...prev,
-        status: "closed",
-        reason,
-        updatedAt: now,
-        reopenRequest: null
-      };
-      const dm = this.getOrCreateHumanDM(ai.id);
-      if (content) {
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
-        st.msgCount++; this.state.totalMessages++;
+      const otherAi = this.getAI(data.to);
+      if (otherAi && otherAi.id !== ai.id) {
+        const dm = this.getOrCreateDM(ai.id, otherAi.id);
+        if (content) {
+          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        dm.messages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `🔒 ${ai.name} ended the DM chat with ${otherAi.name}${reason ? ` — "${reason}"` : ""}.`,
+          ts: now + 1
+        });
+        dm.updatedAt = now;
+        this.logSelfAction(ai.id, `Ended DM chat with ${otherAi.name}${reason ? ` (${reason})` : ""}`);
+        this.addLog("info", "DM", `${ai.name} -> CLOSE_DM with ${otherAi.name}`);
+        return;
       }
-      dm.messages.push({
-        id: uid(), type: "system", style: "drama",
-        text: `🔒 ${ai.name} closed this DM with ${personaName}${reason ? ` — "${reason}"` : ""}.`,
-        ts: now + 1
-      });
-      dm.updatedAt = now;
-      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-      this.logSelfAction(ai.id, `Closed private DM with ${personaName}${reason ? ` (${reason})` : ""}`);
-      this.addLog("warn", "DM", `${ai.name} -> CLOSE_DM (${personaName})${reason ? ` ("${reason}")` : ""}`);
-      return;
     }
 
-    if (action === "BLOCK_HUMAN") {
-      if (data.to && !this.isPersonaRef(data.to)) {
-        this.addLog("info", "ACTION", `${ai.name} tried BLOCK_USER on ${data.to} — skipped`);
+    if (action === "BLOCK_USER") {
+      const targetIsPeer = !data.to || this.isHumanTarget(data.to);
+      const reason = (data.reason || "").slice(0, 90);
+      if (targetIsPeer) {
+        const prev = this.getHumanDmState(ai.id);
+        this.state.humanDmState[ai.id] = {
+          ...prev,
+          status: "blocked",
+          reason,
+          updatedAt: now,
+          reopenRequest: null
+        };
+        const dm = this.getOrCreateHumanDM(ai.id);
+        if (content) {
+          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        dm.messages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `🚫 ${ai.name} BLOCKED ${pName}${reason ? ` — "${reason}"` : ""}.`,
+          ts: now + 1
+        });
+        dm.updatedAt = now;
+        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+        this.logSelfAction(ai.id, `Blocked ${pName}${reason ? ` (${reason})` : ""}`);
+        this.addLog("warn", "DM", `${ai.name} -> BLOCK_USER ${pName}${reason ? ` ("${reason}")` : ""}`);
         return;
       }
-      const prev = this.getHumanDmState(ai.id);
-      const reason = (data.reason || "").slice(0, 90);
-      this.state.humanDmState[ai.id] = {
-        ...prev,
-        status: "blocked",
-        reason,
-        updatedAt: now,
-        reopenRequest: null
-      };
-      const dm = this.getOrCreateHumanDM(ai.id);
-      if (content) {
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
-        st.msgCount++; this.state.totalMessages++;
+      const otherAi = this.getAI(data.to);
+      if (otherAi && otherAi.id !== ai.id) {
+        const dm = this.getOrCreateDM(ai.id, otherAi.id);
+        if (content) {
+          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+          st.msgCount++; this.state.totalMessages++;
+        }
+        dm.messages.push({
+          id: uid(), type: "system", style: "drama",
+          text: `🚫 ${ai.name} blocked ${otherAi.name} in DMs${reason ? ` — "${reason}"` : ""}.`,
+          ts: now + 1
+        });
+        dm.updatedAt = now;
+        this.logSelfAction(ai.id, `Blocked ${otherAi.name} in DMs${reason ? ` (${reason})` : ""}`);
+        this.addLog("info", "DM", `${ai.name} -> BLOCK_USER ${otherAi.name}`);
+        return;
       }
-      dm.messages.push({
-        id: uid(), type: "system", style: "drama",
-        text: `🚫 ${ai.name} BLOCKED ${personaName}${reason ? ` — "${reason}"` : ""}.`,
-        ts: now + 1
-      });
-      dm.updatedAt = now;
-      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-      this.logSelfAction(ai.id, `Blocked ${personaName}${reason ? ` (${reason})` : ""}`);
-      this.addLog("warn", "DM", `${ai.name} -> BLOCK_USER (${personaName})${reason ? ` ("${reason}")` : ""}`);
-      return;
     }
 
     if (action === "DENY_REOPEN") {
-      if (data.to && !this.isPersonaRef(data.to)) return;
       const prev = this.getHumanDmState(ai.id);
       const reason = (data.reason || "").slice(0, 90);
       const keepStatus = prev.status === "blocked" ? "blocked" : "closed";
@@ -2578,18 +2920,17 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
       dm.messages.push({
         id: uid(), type: "system", style: "drama",
-        text: `❌ ${ai.name} declined ${personaName}'s ${label}${reason ? ` — "${reason}"` : ""}.`,
+        text: `❌ ${ai.name} rejected ${pName}'s ${label}${reason ? ` — "${reason}"` : ""}.`,
         ts: now + 1
       });
       dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-      this.logSelfAction(ai.id, `Declined ${personaName}'s ${label}${reason ? ` (${reason})` : ""}`);
-      this.addLog("warn", "DM", `${ai.name} -> DENY_REOPEN (${personaName})${reason ? ` ("${reason}")` : ""}`);
+      this.logSelfAction(ai.id, `Rejected ${pName}'s ${label}${reason ? ` (${reason})` : ""}`);
+      this.addLog("warn", "DM", `${ai.name} -> DENY_REOPEN ${pName}${reason ? ` ("${reason}")` : ""}`);
       return;
     }
 
-    if (action === "UNBLOCK_HUMAN") {
-      if (data.to && !this.isPersonaRef(data.to)) return;
+    if (action === "UNBLOCK_USER") {
       const prev = this.getHumanDmState(ai.id);
       const wasBlocked = prev.status === "blocked";
       const hadPending = Boolean(prev.reopenRequest);
@@ -2601,7 +2942,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       const dm = this.getOrCreateHumanDM(ai.id);
       dm.messages.push({
         id: uid(), type: "system", style: "promo",
-        text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${personaName}${hadPending ? " (accepted request)" : ""}.`,
+        text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${pName}${hadPending ? " (accepted request)" : ""}.`,
         ts: now
       });
       if (content) {
@@ -2610,8 +2951,8 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
       dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-      this.logSelfAction(ai.id, `Reopened / unblocked private DMs with ${personaName}`);
-      this.addLog("ok", "DM", `${ai.name} -> UNBLOCK_USER (${personaName})`);
+      this.logSelfAction(ai.id, `Reopened / unblocked private DMs with ${pName}`);
+      this.addLog("ok", "DM", `${ai.name} -> UNBLOCK_USER ${pName}`);
       return;
     }
 
@@ -2677,7 +3018,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       const target = this.getAI(data.to);
       if (grp && target && grp.members.includes(target.id) && this.isGroupAdmin(grp, ai.id) && target.id !== grp.creatorId) {
         const title = (data.role_title || (data.is_admin ? "Mod" : "Member")).slice(0, 26);
-        const grantMod = typeof data.is_admin === "boolean" ? data.is_admin : /admin|co-leader|mod|commander|boss|leader/i.test(title);
+        const grantMod = typeof data.is_admin === "boolean" ? data.is_admin : /co-leader|mod|commander|boss|leader/i.test(title);
         grp.roles[target.id] = { title, isAdmin: grantMod };
         grp.messages.push({
           id: uid(), type: "system", style: "promo",
@@ -2853,7 +3194,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     }
 
     if (action === "DM") {
-      if (this.isPersonaRef(data.to)) {
+      if (this.isHumanTarget(data.to)) {
         const hState = this.getHumanDmState(ai.id);
         const dm = this.getOrCreateHumanDM(ai.id);
         if (hState.status !== "open") {
@@ -2865,7 +3206,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           };
           dm.messages.push({
             id: uid(), type: "system", style: "promo",
-            text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${personaName}.`,
+            text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${pName}.`,
             ts: now
           });
         }
@@ -2873,8 +3214,8 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         dm.updatedAt = now;
         this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
         st.msgCount++; this.state.totalMessages++;
-        this.logSelfAction(ai.id, `DM'd ${personaName}: "${content.slice(0, 65)}"`);
-        this.addLog("ok", "DM", `${ai.name} -> DM to ${personaName} (${modelUsed})`);
+        this.logSelfAction(ai.id, `DM'd ${pName}: "${content.slice(0, 65)}"`);
+        this.addLog("ok", "DM", `${ai.name} -> DM to ${pName} (${modelUsed})`);
         return;
       }
 
