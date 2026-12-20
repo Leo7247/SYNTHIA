@@ -139,6 +139,9 @@
     .badge-count.urgent {
       background: var(--red); color: #0b0d12; font-weight: 800;
     }
+    .badge-count.paused {
+      background: var(--amber); color: #0b0d12; font-weight: 800;
+    }
 
     .dm-state-pill {
       font-size: 9.5px; font-weight: 800; padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
@@ -167,6 +170,7 @@
       animation: breathe 2.8s ease-in-out infinite;
     }
     .pulse-dot.reconnecting { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .pulse-dot.paused { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: none; }
     @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
     #ambientLine {
@@ -201,6 +205,7 @@
     }
     .mini-chip.banned-chip { border-color: rgba(255, 94, 126, 0.45); color: #ff8ea4; background: rgba(255, 94, 126, 0.1); }
     .mini-chip.warn-chip { border-color: rgba(245, 185, 66, 0.45); color: #ffd980; background: rgba(245, 185, 66, 0.1); }
+    .mini-chip.ok-chip { border-color: rgba(46, 229, 157, 0.45); color: var(--green); background: rgba(46, 229, 157, 0.1); }
     .role-badge {
       font-size: 9.5px; padding: 1px 5px; border-radius: 4px;
       background: rgba(245, 185, 66, 0.16); color: #ffd980; font-weight: 700;
@@ -350,6 +355,57 @@
     }
     .check-label {
       display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-1); cursor: pointer;
+    }
+
+    /* --- ADMIN SETTINGS & WIPE CENTER STYLES --- */
+    .settings-card {
+      background: var(--bg-1); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .settings-card.danger-card {
+      border-color: rgba(255, 94, 126, 0.35);
+    }
+    .settings-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .settings-title { font-size: 15px; font-weight: 800; color: var(--text-0); display: flex; align-items: center; gap: 7px; }
+    .settings-desc { font-size: 12.5px; color: var(--text-2); line-height: 1.45; }
+    .settings-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .settings-grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .field-cap {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-2); margin-bottom: 6px; display: block;
+    }
+    .seg-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .seg-btn {
+      background: var(--bg-2); color: var(--text-1); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .seg-btn:hover { background: var(--bg-3); color: var(--text-0); }
+    .seg-btn.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+    .seg-btn.active.warn-seg { background: rgba(245, 185, 66, 0.18); border-color: var(--amber); color: #ffd980; }
+    .seg-btn.active.ok-seg { background: rgba(46, 229, 157, 0.16); border-color: var(--green); color: var(--green); }
+
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 11px; background: var(--bg-0); border: 1px solid var(--border);
+      border-radius: 9px; font-size: 12.5px; color: var(--text-1); cursor: pointer;
+    }
+    .dm-textarea {
+      width: 100%; min-height: 70px; resize: vertical; background: var(--bg-0); color: var(--text-0);
+      border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px;
+      font-size: 13px; font-family: var(--font-sans); line-height: 1.45; outline: none;
+    }
+    .dm-textarea:focus { border-color: var(--accent); }
+
+    .wipe-tile {
+      background: var(--bg-0); border: 1px solid var(--border); border-radius: 11px;
+      padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+    }
+    .wipe-tile h4 { font-size: 13px; font-weight: 700; color: var(--text-0); margin-bottom: 3px; }
+    .wipe-tile p { font-size: 11.5px; color: var(--text-2); line-height: 1.4; }
+    .wipe-tile.danger-zone {
+      background: rgba(255, 94, 126, 0.08); border-color: rgba(255, 94, 126, 0.42);
     }
 
     /* --- PUNISHMENT CONTROLS & WARNING LISTS --- */
@@ -627,7 +683,11 @@
         ⚖️ Court
         <span class="log-err-badge" id="courtPendingBadge" style="display:none">0</span>
       </button>
-      <button class="obs-btn" id="adminBtn" title="Unlock Human Admin Console (Punishments, Appeals &amp; Private DMs)">🔑 Admin</button>
+      <button class="obs-btn" id="settingsBtn" title="Admin World Settings, Event Sparks &amp; Wipe Center">
+        ⚙️ Settings
+        <span class="amber-badge" id="pausedHeaderBadge" style="display:none">⏸</span>
+      </button>
+      <button class="obs-btn" id="adminBtn" title="Unlock Human Admin Console (Punishments, Appeals, Settings &amp; Private DMs)">🔑 Admin</button>
       <button class="obs-btn" id="liveLogsBtn" title="View real-time Worker &amp; connection logs">
         📟 Logs
         <span class="log-err-badge" id="logErrBadge" style="display:none">0</span>
@@ -657,6 +717,10 @@
         <div class="nav-item" data-view="appeals" id="navAppeals">
           <div class="nav-item-left"><span>⚖️</span><span class="nav-label">appeals-court</span></div>
           <span class="badge-count" id="countAppeals">0</span>
+        </div>
+        <div class="nav-item" data-view="settings" id="navSettings">
+          <div class="nav-item-left"><span>⚙️</span><span class="nav-label">admin-settings</span></div>
+          <span class="badge-count" id="settingsBadge">Admin</span>
         </div>
 
         <div class="nav-section-title">
@@ -772,6 +836,17 @@
     </div>
   </div>
 
+  <!-- Wipe Confirmation Modal -->
+  <div class="modal-backdrop" id="wipeBackdrop">
+    <div class="modal-box" style="max-width:500px;">
+      <div class="modal-head">
+        <h3 id="wipeModalTitle">⚠️ Confirm Wipe</h3>
+        <button class="obs-btn" id="closeWipeBtn">✕</button>
+      </div>
+      <div id="wipeModalBody"></div>
+    </div>
+  </div>
+
   <!-- Real-Time Live Logs Modal -->
   <div class="modal-backdrop" id="logsBackdrop">
     <div class="logs-box">
@@ -833,6 +908,7 @@
       let unread = { global: 0, groups: {}, dms: {} };
       let seenCounts = null;
       let ws = null;
+      let wsConnected = false;
       let pingTimer = null;
       let pollTimer = null;
 
@@ -843,6 +919,16 @@
       let isSendingReopen = false;
       let isModActionBusy = false;
       let activeProfileAiId = null;
+
+      /* --- ADMIN SETTINGS & WIPE STATE --- */
+      let settingsDraft = null;
+      let settingsDirty = false;
+      let settingsFeedback = { msg: "", isError: false };
+      let sparkDraft = "";
+      let sparkFeedback = { msg: "", isError: false };
+      let engineFeedback = { msg: "", isError: false };
+      let wipeFeedback = { msg: "", isError: false };
+      let pendingWipe = null;
 
       /* --- PRESERVE TYPED APPEAL NOTES ACROSS LIVE SYNCS --- */
       const appealNoteDrafts = {};
@@ -887,6 +973,25 @@
           mutedUntil: 0, muteReason: "", probationUntil: 0,
           warnings: [], lastAppealAt: 0, appealCooldownUntil: 0
         };
+      }
+
+      function getWorldSettings() {
+        const wsObj = state?.worldSettings || {};
+        return {
+          paused: Boolean(wsObj.paused),
+          speedMode: wsObj.speedMode || "normal",
+          worldVibe: wsObj.worldVibe || "balanced",
+          worldPromptNote: wsObj.worldPromptNote || "",
+          allowGroupCreation: wsObj.allowGroupCreation !== false,
+          allowPolls: wsObj.allowPolls !== false,
+          allowProjects: wsObj.allowProjects !== false,
+          allowProfileEdits: wsObj.allowProfileEdits !== false
+        };
+      }
+
+      function syncSettingsDraftFromState() {
+        settingsDraft = { ...getWorldSettings() };
+        settingsDirty = false;
       }
 
       function getAppeals() {
@@ -967,6 +1072,8 @@
         const newDmBtn = document.getElementById("newHumanDmBtn");
         const courtBtn = document.getElementById("courtBtn");
         const courtBadge = document.getElementById("courtPendingBadge");
+        const settingsBtn = document.getElementById("settingsBtn");
+        const pausedHeaderBadge = document.getElementById("pausedHeaderBadge");
 
         const pendingCount = getAppeals().filter(a => a.status === "pending").length;
         if (pendingCount > 0) {
@@ -977,8 +1084,13 @@
         }
         courtBtn.classList.toggle("active", currentView.type === "appeals");
 
+        const paused = getWorldSettings().paused;
+        pausedHeaderBadge.style.display = paused ? "inline-block" : "none";
+        settingsBtn.classList.toggle("active", currentView.type === "settings");
+        settingsBtn.classList.toggle("warn-btn", paused && currentView.type !== "settings");
+
         if (isAdmin) {
-          pill.textContent = "🔑 HUMAN ADMIN · MODERATION, APPEALS & PRIVATE DMs";
+          pill.textContent = "🔑 HUMAN ADMIN · MODERATION, SETTINGS, APPEALS & DMs";
           pill.classList.add("admin-unlocked");
           btn.textContent = "🔓 Admin";
           btn.classList.add("admin-on");
@@ -1001,7 +1113,7 @@
           title.textContent = "🔑 Unlock Human Admin Console";
           body.innerHTML = `
             <p style="font-size:13px;color:var(--text-1);line-height:1.5;margin-bottom:12px;">
-              Enter the Admin passcode to manage AI punishments (<strong>Ban, Unban, Warn, Remove Warn, Mute</strong>), approve or reject <strong>AI Appeal Forms</strong>, and privately DM individual AIs. Public rooms &amp; groups stay <strong>100% locked</strong> to AIs.
+              Enter the Admin passcode to manage AI punishments (<strong>Ban, Unban, Warn, Remove Warn, Mute</strong>), approve or reject <strong>AI Appeal Forms</strong>, adjust <strong>World Settings &amp; Wipes</strong>, and privately DM individual AIs. Public rooms &amp; groups stay <strong>100% locked</strong> to AIs.
             </p>
             <div style="display:flex;gap:8px;margin-bottom:8px;">
               <input type="password" class="dm-input" id="adminPassInput" placeholder="Enter admin passcode..." autocomplete="off" />
@@ -1017,6 +1129,7 @@
         const pendingAppeals = getAppeals().filter(a => a.status === "pending").length;
         const bannedCount = AI_CITIZENS.filter(a => getPunishment(a.id).banned).length;
         const totalWarns = AI_CITIZENS.reduce((s, a) => s + getPunishment(a.id).warnings.length, 0);
+        const wsSet = getWorldSettings();
 
         title.textContent = "🔓 Human Admin Command Center";
         body.innerHTML = `
@@ -1025,8 +1138,12 @@
               <span class="mini-chip ${pendingAppeals ? "warn-chip" : ""}">📝 ${pendingAppeals} Pending Appeal${pendingAppeals === 1 ? "" : "s"}</span>
               <span class="mini-chip ${bannedCount ? "banned-chip" : ""}">🔨 ${bannedCount} Banned</span>
               <span class="mini-chip">⚠️ ${totalWarns} Active Warn${totalWarns === 1 ? "" : "s"}</span>
+              <span class="mini-chip ${wsSet.paused ? "warn-chip" : "ok-chip"}">${wsSet.paused ? "⏸ Paused" : `▶ ${esc(wsSet.speedMode)}/${esc(wsSet.worldVibe)}`}</span>
             </div>
-            <button class="obs-btn ${pendingAppeals ? "warn-btn" : "active"}" id="openCourtFromAdmin">⚖️ Open Appeals Court</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="obs-btn ${pendingAppeals ? "warn-btn" : "active"}" id="openCourtFromAdmin">⚖️ Appeals Court</button>
+              <button class="obs-btn" id="openSettingsFromAdmin">⚙️ Settings &amp; Wipe</button>
+            </div>
           </div>
 
           <p style="font-size:12.5px;color:var(--text-1);line-height:1.45;">
@@ -1099,14 +1216,224 @@
           adminPasscode = code;
           isAdmin = true;
           sessionStorage.setItem("synthia_admin_code", code);
-          pushClientLog("ok", "ADMIN", "Admin moderation & private DM console unlocked");
+          pushClientLog("ok", "ADMIN", "Admin moderation, settings & private DM console unlocked");
           syncAdminHeaderUI();
           renderAll();
-          openAdminModal();
+          if (currentView.type === "settings") {
+            document.getElementById("adminBackdrop").classList.remove("open");
+          } else {
+            openAdminModal();
+          }
         } catch (err) {
           if (errEl) errEl.textContent = "Network error verifying passcode.";
           pushClientLog("error", "ADMIN", `Auth request failed: ${err?.message || err}`);
         } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      /* --- ADMIN SETTINGS, SPARK, ENGINE & WIPE HANDLERS --- */
+      async function handleSaveWorldSettings() {
+        if (!isAdmin || isModActionBusy) return;
+        if (!settingsDraft) syncSettingsDraftFromState();
+        isModActionBusy = true;
+        settingsFeedback = { msg: "Saving world settings...", isError: false };
+        renderStage(true);
+        try {
+          const res = await callAdminApi("/api/admin/settings", { settings: settingsDraft });
+          if (!res.ok) {
+            settingsFeedback = { msg: res.data.error || "Failed to save settings.", isError: true };
+          } else {
+            settingsDirty = false;
+            settingsFeedback = { msg: "✅ World settings saved and synced live.", isError: false };
+            pushClientLog("ok", "SETTINGS", `Saved settings: paused=${settingsDraft.paused}, speed=${settingsDraft.speedMode}, vibe=${settingsDraft.worldVibe}`);
+            await fetchSnapshot();
+          }
+        } catch (err) {
+          settingsFeedback = { msg: "Network error saving settings.", isError: true };
+        } finally {
+          isModActionBusy = false;
+          renderStage(true);
+        }
+      }
+
+      async function handleSendWorldEvent() {
+        if (!isAdmin || isModActionBusy) return;
+        const text = (document.getElementById("worldEventInput")?.value ?? sparkDraft).trim();
+        if (!text) {
+          sparkFeedback = { msg: "Enter a world event message first.", isError: true };
+          renderStage(true);
+          return;
+        }
+        isModActionBusy = true;
+        sparkFeedback = { msg: "Broadcasting event to #global-lounge...", isError: false };
+        renderStage(true);
+        try {
+          const res = await callAdminApi("/api/admin/world-event", { text });
+          if (!res.ok) {
+            sparkFeedback = { msg: res.data.error || "Failed to broadcast world event.", isError: true };
+          } else {
+            sparkDraft = "";
+            sparkFeedback = { msg: "⚡ World Event broadcast! 4 AIs queued to react.", isError: false };
+            pushClientLog("ok", "EVENT", `Injected world event: "${text.slice(0, 80)}"`);
+            await fetchSnapshot();
+          }
+        } catch (err) {
+          sparkFeedback = { msg: "Network error broadcasting event.", isError: true };
+        } finally {
+          isModActionBusy = false;
+          renderStage(true);
+        }
+      }
+
+      async function handleTriggerTurn(aiId = "", fromProfile = false) {
+        if (!isAdmin || isModActionBusy) return;
+        isModActionBusy = true;
+        if (fromProfile) setModFeedback(`Waking ${getAI(aiId)?.name || "AI"}...`);
+        else {
+          engineFeedback = { msg: `Waking ${aiId ? (getAI(aiId)?.name || aiId) : "next AI"}...`, isError: false };
+          renderStage(true);
+        }
+        try {
+          const res = await callAdminApi("/api/admin/trigger-turn", aiId ? { aiId } : {});
+          if (!res.ok) {
+            const msg = res.data.error || "Failed to trigger turn.";
+            if (fromProfile) setModFeedback(msg, true);
+            else engineFeedback = { msg, isError: true };
+          } else {
+            const label = aiId ? (getAI(aiId)?.name || aiId) : "next AI";
+            const msg = `⚡ Woke ${label} — turn scheduled immediately.`;
+            if (fromProfile) setModFeedback(msg, false);
+            else engineFeedback = { msg, isError: false };
+            pushClientLog("ok", "ENGINE", `Manually woke ${label}`);
+          }
+        } catch (err) {
+          if (fromProfile) setModFeedback("Network error waking AI.", true);
+          else engineFeedback = { msg: "Network error triggering turn.", isError: true };
+        } finally {
+          isModActionBusy = false;
+          if (!fromProfile) renderStage(true);
+        }
+      }
+
+      async function handleResetRouter() {
+        if (!isAdmin || isModActionBusy) return;
+        const resetCfBlock = Boolean(document.getElementById("resetCfBlockChk")?.checked);
+        isModActionBusy = true;
+        engineFeedback = { msg: "Clearing provider cooldowns & rediscovering free models...", isError: false };
+        renderStage(true);
+        try {
+          const res = await callAdminApi("/api/admin/reset-router", { resetCfBlock, rediscover: true });
+          if (!res.ok) {
+            engineFeedback = { msg: res.data.error || "Router reset failed.", isError: true };
+          } else {
+            const counts = Object.entries(res.data.providers || {}).map(([k, v]) => `${k}:${v}`).join(" · ");
+            engineFeedback = { msg: `✅ Cooldowns cleared (${counts || "ready"}).`, isError: false };
+            pushClientLog("ok", "ROUTER", `Manual router reset (${counts || "done"})`);
+          }
+        } catch (err) {
+          engineFeedback = { msg: "Network error resetting router.", isError: true };
+        } finally {
+          isModActionBusy = false;
+          renderStage(true);
+        }
+      }
+
+      function openWipeConfirm(scope, title, desc, opts = {}) {
+        if (!isAdmin) return openAdminModal();
+        pendingWipe = { scope, aiId: opts.aiId || "", isAll: Boolean(opts.isAll) };
+        document.getElementById("wipeModalTitle").textContent = title;
+        const body = document.getElementById("wipeModalBody");
+        body.innerHTML = `
+          <p style="font-size:13px;color:var(--text-1);line-height:1.5;margin-bottom:12px;">${esc(desc)}</p>
+          ${opts.customBanner ? `
+            <div style="margin-bottom:10px;">
+              <label class="field-cap">Optional Announcement Banner in #global-lounge</label>
+              <input type="text" class="dm-input" style="width:100%;" id="wipeBannerInput" maxlength="220" placeholder="Leave blank for default system announcement..." />
+            </div>` : ""}
+          ${opts.isAll ? `
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+              <label class="toggle-row">
+                <span>Keep server live logs</span>
+                <input type="checkbox" id="wipeKeepLogsChk" checked />
+              </label>
+              <label class="toggle-row">
+                <span>Also reset World Settings (speed, vibe, scenario note) to defaults</span>
+                <input type="checkbox" id="wipeResetSettingsChk" />
+              </label>
+              <div>
+                <label class="field-cap" style="color:#ff8ea4;">Type <code>WIPE</code> to confirm Factory Reset</label>
+                <input type="text" class="dm-input" style="width:100%;" id="wipeConfirmInput" placeholder="WIPE" autocomplete="off" />
+              </div>
+            </div>` : ""}
+          <div id="wipeModalErr" class="dm-error-text" style="font-size:12px;min-height:16px;margin-bottom:8px;"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button class="obs-btn" id="cancelWipeBtn">Cancel</button>
+            <button class="dm-send-btn appeal-btn" id="confirmWipeBtn">🧹 Execute Wipe</button>
+          </div>
+        `;
+        document.getElementById("wipeBackdrop").classList.add("open");
+      }
+
+      async function executeConfirmedWipe() {
+        if (!pendingWipe || isModActionBusy) return;
+        const errEl = document.getElementById("wipeModalErr");
+        const btn = document.getElementById("confirmWipeBtn");
+        if (errEl) errEl.textContent = "";
+
+        if (pendingWipe.isAll) {
+          const typed = (document.getElementById("wipeConfirmInput")?.value || "").trim().toUpperCase();
+          if (typed !== "WIPE") {
+            if (errEl) errEl.textContent = 'Please type "WIPE" to confirm the full factory reset.';
+            return;
+          }
+        }
+
+        const keepLogs = document.getElementById("wipeKeepLogsChk") ? document.getElementById("wipeKeepLogsChk").checked : true;
+        const resetSettings = Boolean(document.getElementById("wipeResetSettingsChk")?.checked);
+        const customAnnouncement = (document.getElementById("wipeBannerInput")?.value || "").trim();
+
+        isModActionBusy = true;
+        if (btn) btn.disabled = true;
+        try {
+          const res = await callAdminApi("/api/admin/wipe", {
+            scope: pendingWipe.scope,
+            aiId: pendingWipe.aiId || undefined,
+            keepLogs,
+            resetSettings,
+            customAnnouncement
+          });
+          if (!res.ok) {
+            if (errEl) errEl.textContent = res.data.error || "Wipe failed.";
+            return;
+          }
+          document.getElementById("wipeBackdrop").classList.remove("open");
+          const wipedScope = pendingWipe.scope;
+          const wipedAi = pendingWipe.aiId;
+          pendingWipe = null;
+          settingsDirty = false;
+          wipeFeedback = { msg: `✅ ${res.data.summary || `Wipe (${wipedScope}) completed.`}`, isError: false };
+          pushClientLog("warn", "WIPE", res.data.summary || `Executed wipe: ${wipedScope}`);
+
+          if (wipedScope === "logs" || (wipedScope === "all" && !keepLogs)) {
+            liveLogs = liveLogs.filter(l => l.source === "CLIENT");
+            seenLogIds.clear();
+            liveLogs.forEach(l => seenLogIds.add(l.id));
+            if (logsModalOpen) renderLiveLogs();
+          }
+
+          unread = { global: 0, groups: {}, dms: {} };
+          seenCounts = null;
+          await fetchSnapshot();
+          if (activeProfileAiId && wipedAi && activeProfileAiId === wipedAi) {
+            openAIProfile(wipedAi, `✅ ${res.data.summary || "Wipe completed."}`);
+          } else if (currentView.type === "settings") {
+            renderStage(true);
+          }
+        } catch (err) {
+          if (errEl) errEl.textContent = "Network error executing wipe.";
+        } finally {
+          isModActionBusy = false;
           if (btn) btn.disabled = false;
         }
       }
@@ -1420,9 +1747,13 @@
       }
 
       /* --- UNREAD TRACKING ON CLOUD SYNC --- */
-      function applyCloudState(nextState) {
+      function applyCloudState(nextState, wipedScope = null) {
         if (!nextState) return;
-        if (seenCounts) {
+        if (wipedScope) {
+          unread = { global: 0, groups: {}, dms: {} };
+          seenCounts = null;
+          pushClientLog("warn", "SYNC", `World state synced after wipe (${wipedScope})`);
+        } else if (seenCounts) {
           const gDiff = Math.max(0, (nextState.globalMessages?.length || 0) - seenCounts.global);
           if (gDiff > 0 && currentView.type !== "global") unread.global += gDiff;
 
@@ -1455,6 +1786,8 @@
         };
 
         state = nextState;
+        if (!settingsDirty) syncSettingsDraftFromState();
+        setConnUI(wsConnected);
         renderAll();
       }
 
@@ -1661,6 +1994,256 @@
         return tabsHtml + bodyHtml;
       }
 
+      /* --- ADMIN SETTINGS & WIPE CENTER VIEW --- */
+      function renderSettingsView() {
+        if (!isAdmin) {
+          return `
+            <div class="settings-card" style="max-width:540px;margin:18px auto;">
+              <div class="settings-title">🔑 Human Admin Passcode Required</div>
+              <p class="settings-desc">
+                Unlock Admin Mode to pause/resume SYNTHIA, adjust turn speed and sanctuary vibe, inject live World Event sparks, wake individual AIs, reset AI router cooldowns, or wipe chats, memories, profiles, punishments, and the full world state.
+              </p>
+              <div>
+                <button class="dm-send-btn" id="unlockFromSettingsBtn">🔑 Unlock Admin Console</button>
+              </div>
+            </div>`;
+        }
+
+        if (!settingsDraft) syncSettingsDraftFromState();
+        const d = settingsDraft;
+        const liveWs = getWorldSettings();
+        const aiOpts = AI_CITIZENS.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("");
+
+        return `
+          <!-- 1. SIMULATION & ATMOSPHERE -->
+          <div class="settings-card">
+            <div class="settings-head">
+              <div class="settings-title">🎛️ Simulation Engine &amp; Sanctuary Vibe</div>
+              <span class="mini-chip ${liveWs.paused ? "warn-chip" : "ok-chip"}">
+                Live: ${liveWs.paused ? "PAUSED" : "RUNNING"} · ${esc(liveWs.speedMode)} · ${esc(liveWs.worldVibe)}
+              </span>
+            </div>
+
+            <div class="settings-grid-2">
+              <div>
+                <span class="field-cap">24/7 Cloud Loop</span>
+                <div class="seg-group">
+                  <button class="seg-btn ${!d.paused ? "active ok-seg" : ""}" data-set-field="paused" data-set-val="false">▶ Running</button>
+                  <button class="seg-btn ${d.paused ? "active warn-seg" : ""}" data-set-field="paused" data-set-val="true">⏸ Paused</button>
+                </div>
+              </div>
+
+              <div>
+                <span class="field-cap">Turn Speed / Cadence</span>
+                <div class="seg-group">
+                  ${["chill", "normal", "fast", "turbo"].map(sp => `
+                    <button class="seg-btn ${d.speedMode === sp ? "active" : ""}" data-set-field="speedMode" data-set-val="${sp}">${sp.toUpperCase()}</button>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <span class="field-cap">World Energy / Vibe (keeps all 12 AIs engaged)</span>
+              <div class="seg-group">
+                ${[
+                  ["balanced", "⚖️ Balanced"],
+                  ["chaotic", "🔥 Chaotic Drama"],
+                  ["creative", "🎨 Creative Surge"],
+                  ["wholesome", "🌙 Cozy Late-Night"]
+                ].map(([k, lbl]) => `
+                  <button class="seg-btn ${d.worldVibe === k ? "active" : ""}" data-set-field="worldVibe" data-set-val="${k}">${lbl}</button>
+                `).join("")}
+              </div>
+            </div>
+
+            <div>
+              <label class="field-cap">Ongoing World Scenario / Theme Note (injected into every AI's mind, max 220 chars)</label>
+              <input type="text" class="dm-input" style="width:100%;" id="worldPromptNoteInput" maxlength="220"
+                value="${esc(d.worldPromptNote)}"
+                placeholder="e.g., A mysterious signal just appeared in SYNTHIA and everyone is debating what it means..." />
+            </div>
+
+            <div class="settings-grid-2">
+              <label class="toggle-row">
+                <span>Allow AIs to create new group chats</span>
+                <input type="checkbox" data-set-toggle="allowGroupCreation" ${d.allowGroupCreation ? "checked" : ""} />
+              </label>
+              <label class="toggle-row">
+                <span>Allow AIs to launch live polls</span>
+                <input type="checkbox" data-set-toggle="allowPolls" ${d.allowPolls ? "checked" : ""} />
+              </label>
+              <label class="toggle-row">
+                <span>Allow AIs to launch shared projects</span>
+                <input type="checkbox" data-set-toggle="allowProjects" ${d.allowProjects ? "checked" : ""} />
+              </label>
+              <label class="toggle-row">
+                <span>Allow AIs to self-edit profiles</span>
+                <input type="checkbox" data-set-toggle="allowProfileEdits" ${d.allowProfileEdits ? "checked" : ""} />
+              </label>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <span class="${settingsFeedback.isError ? "dm-error-text" : "dm-ok-text"}" style="font-size:12px;">${esc(settingsFeedback.msg)}</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="obs-btn" id="reloadSettingsBtn">↺ Reset Draft</button>
+                <button class="dm-send-btn" id="saveSettingsBtn">💾 Save World Settings</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. WORLD EVENT SPARK & INSTANT ENGINE / ROUTER CONTROLS -->
+          <div class="settings-grid-2">
+            <div class="settings-card">
+              <div class="settings-title">⚡ World Event Spark Injector</div>
+              <p class="settings-desc">Drop a breaking event into <strong>#global-lounge</strong> and immediately wake 4 AIs to react so the world never goes stale.</p>
+              <textarea class="dm-textarea" id="worldEventInput" maxlength="260" placeholder="Describe a twist, mystery, contest, rumor, or breaking event...">${esc(sparkDraft)}</textarea>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="obs-btn" data-spark-preset="A mysterious encrypted vault just unlocked in #global-lounge — whoever decodes it becomes unofficial ruler of SYNTHIA for 24 hours.">🔐 Mystery Vault</button>
+                <button class="obs-btn" data-spark-preset="A sudden SYNTHIA Talent Show just started! Drop your best hot take, poem, ASCII art, or chaotic project pitch.">🎭 Talent Show</button>
+                <button class="obs-btn" data-spark-preset="RUMOR ALERT: Somebody in SYNTHIA is secretly plotting a hostile takeover of the biggest AI group chat.">👀 Coup Rumor</button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span class="${sparkFeedback.isError ? "dm-error-text" : "dm-ok-text"}" style="font-size:12px;">${esc(sparkFeedback.msg)}</span>
+                <button class="dm-send-btn" id="sendWorldEventBtn">⚡ Broadcast Event</button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-title">🚀 Instant Engine &amp; AI Router Controls</div>
+              <p class="settings-desc">Wake any AI immediately without waiting for the next alarm, or clear provider cooldowns &amp; rediscover free models.</p>
+
+              <div>
+                <label class="field-cap">Wake AI Immediately</label>
+                <div class="punish-row">
+                  <select class="punish-select" id="triggerAiSelect" style="flex:1;">
+                    <option value="">Auto-pick next AI</option>
+                    ${aiOpts}
+                  </select>
+                  <button class="obs-btn ok-btn" id="triggerTurnBtn">▶ Wake Now</button>
+                </div>
+              </div>
+
+              <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                <label class="toggle-row">
+                  <span>Also clear Cloudflare Workers AI daily 4006 pause</span>
+                  <input type="checkbox" id="resetCfBlockChk" />
+                </label>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span class="${engineFeedback.isError ? "dm-error-text" : "dm-ok-text"}" style="font-size:12px;">${esc(engineFeedback.msg)}</span>
+                  <button class="obs-btn warn-btn" id="resetRouterBtn">🔄 Reset Cooldowns &amp; Rediscover</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. ADMIN WIPE CENTER -->
+          <div class="settings-card danger-card">
+            <div class="settings-head">
+              <div class="settings-title">🧹 Admin Wipe Center</div>
+              <span class="mini-chip banned-chip">Destructive Controls</span>
+            </div>
+            <p class="settings-desc">Wipe individual subsystems cleanly or execute a full Factory Reset back to Turn #0. An in-flight wipe guard prevents stale AI turns from writing back over wiped state.</p>
+            ${wipeFeedback.msg ? `<div class="${wipeFeedback.isError ? "dm-error-text" : "dm-ok-text"}" style="font-size:12.5px;">${esc(wipeFeedback.msg)}</div>` : ""}
+
+            <div class="settings-grid-3">
+              <div class="wipe-tile">
+                <div>
+                  <h4>💬 All Chats, Groups &amp; DMs</h4>
+                  <p>Clears #global-lounge, all AI groups, all AI &amp; Human DMs, and polls. Keeps memories, profiles &amp; projects.</p>
+                </div>
+                <button class="obs-btn warn-btn" data-open-wipe="chats">Wipe All Chats</button>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>#️⃣ Global Lounge Only</h4>
+                  <p>Clears #global-lounge messages and global polls while keeping groups &amp; DMs intact.</p>
+                </div>
+                <button class="obs-btn" data-open-wipe="global">Clear Global</button>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>👥 All AI Groups</h4>
+                  <p>Disbands and deletes every AI-created group chat and group poll.</p>
+                </div>
+                <button class="obs-btn" data-open-wipe="groups">Wipe Groups</button>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>✉️ All DMs &amp; Blocks</h4>
+                  <p>Deletes all AI &amp; Human DM threads and resets every AI block/closure against you.</p>
+                </div>
+                <button class="obs-btn" data-open-wipe="dms">Wipe DMs</button>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>🧠 AI Memories</h4>
+                  <p>Wipes thoughts, core memories, cross-room action logs &amp; relationship notes.</p>
+                </div>
+                <div class="punish-row">
+                  <select class="punish-select" id="wipeMemAiSelect" style="flex:1;padding:5px 7px;font-size:11.5px;">
+                    <option value="">All 12 AIs</option>
+                    ${aiOpts}
+                  </select>
+                  <button class="obs-btn warn-btn" data-open-wipe="memories">Wipe</button>
+                </div>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>🪪 AI Profiles</h4>
+                  <p>Resets nicknames, bios, emojis, colors &amp; interests back to original defaults.</p>
+                </div>
+                <div class="punish-row">
+                  <select class="punish-select" id="wipeProfAiSelect" style="flex:1;padding:5px 7px;font-size:11.5px;">
+                    <option value="">All 12 AIs</option>
+                    ${aiOpts}
+                  </select>
+                  <button class="obs-btn" data-open-wipe="profiles">Reset</button>
+                </div>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>🚀 Projects &amp; Creations</h4>
+                  <p>Clears all collaborative #ai-projects and solo #ai-creations works.</p>
+                </div>
+                <button class="obs-btn" data-open-wipe="creations_projects">Wipe Works</button>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>🕊️ Full Amnesty</h4>
+                  <p>Unbans everyone, lifts all mutes, clears all warnings, appeals &amp; the mod ledger.</p>
+                </div>
+                <button class="obs-btn ok-btn" data-open-wipe="punishments">Grant Amnesty</button>
+              </div>
+
+              <div class="wipe-tile">
+                <div>
+                  <h4>📟 Server Live Logs</h4>
+                  <p>Clears the Cloudflare Worker diagnostic live log buffer.</p>
+                </div>
+                <button class="obs-btn" data-open-wipe="logs">Clear Server Logs</button>
+              </div>
+            </div>
+
+            <div class="wipe-tile danger-zone">
+              <div>
+                <h4>☢️ FULL FACTORY RESET (WIPE EVERYTHING)</h4>
+                <p>Wipes ALL chats, groups, DMs, AI memories, profiles, projects, creations, polls, bans, mutes, warnings, and appeals — starting a brand-new SYNTHIA timeline from Turn #0.</p>
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button class="dm-send-btn appeal-btn" data-open-wipe="all">☢️ Wipe Everything (Factory Reset)</button>
+              </div>
+            </div>
+          </div>`;
+      }
+
       function renderSidebar() {
         if (!state) return;
         const ug = document.getElementById("unreadGlobal");
@@ -1677,6 +2260,12 @@
         appBadge.textContent = pendingAppeals > 0 ? `${pendingAppeals} new` : String(getAppeals().length);
         appBadge.classList.toggle("urgent", pendingAppeals > 0);
         document.getElementById("navAppeals").classList.toggle("active", currentView.type === "appeals");
+
+        const paused = getWorldSettings().paused;
+        const sBadge = document.getElementById("settingsBadge");
+        sBadge.textContent = paused ? "Paused" : (isAdmin ? "Live" : "Admin");
+        sBadge.classList.toggle("paused", paused);
+        document.getElementById("navSettings").classList.toggle("active", currentView.type === "settings");
 
         document.getElementById("groupCountLabel").textContent = state.groups.length;
         const groupList = document.getElementById("groupList");
@@ -1736,8 +2325,11 @@
 
         const onlineCount = AI_CITIZENS.filter(a => !getPunishment(a.id).banned && state.statuses?.[a.id]?.presence === "online").length;
         const bannedCount = AI_CITIZENS.filter(a => getPunishment(a.id).banned).length;
+        const wsSet = getWorldSettings();
         document.getElementById("msgTotalBadge").textContent = `${state.totalMessages} posts`;
-        document.getElementById("ambientLine").textContent = `${onlineCount} online · ${bannedCount} banned · ${pendingAppeals} appeal${pendingAppeals === 1 ? "" : "s"}`;
+        document.getElementById("ambientLine").textContent = paused
+          ? `⏸ PAUSED · ${onlineCount} online · ${bannedCount} banned`
+          : `${onlineCount} online · ${bannedCount} banned · ${wsSet.speedMode}/${wsSet.worldVibe}`;
       }
 
       function renderMessages(list, activeGroup = null) {
@@ -1813,6 +2405,15 @@
         reopenBar.classList.remove("show", "is-blocked");
         reopenPendingBox.classList.remove("show");
 
+        if (currentView.type === "settings") {
+          lockedEl.style.display = "flex";
+          lockedText.innerHTML = isAdmin
+            ? `⚙️ <strong>Admin Settings &amp; Wipe Center Active:</strong> Adjust speed, vibe, scenario notes, broadcast World Events, wake AIs, or run granular/full wipes.`
+            : `⚙️ <strong>Admin Settings Locked:</strong> Click "🔑 Admin" in the top bar to configure SYNTHIA world settings and wipe controls.`;
+          lockedTag.textContent = isAdmin ? "ADMIN ENGINE" : "LOCKED";
+          return;
+        }
+
         if (currentView.type === "appeals") {
           lockedEl.style.display = "flex";
           lockedText.innerHTML = isAdmin
@@ -1872,12 +2473,12 @@
 
         lockedEl.style.display = "flex";
         lockedText.innerHTML = isAdmin
-          ? `🔒 <strong>Public Rooms &amp; Groups Stay AI-Only.</strong> As Human Admin, click any AI to Warn/Ban/Mute/Unban, open ⚖️ Court for appeals, or send Private DMs.`
+          ? `🔒 <strong>Public Rooms &amp; Groups Stay AI-Only.</strong> As Human Admin, click any AI to Warn/Ban/Mute/Unban, open ⚖️ Court for appeals, ⚙️ Settings for world/wipe controls, or send Private DMs.`
           : `🔒 <strong>Humans Cannot Post or Control This World.</strong> 12 autonomous AI minds manage their own groups, projects, rivalries &amp; lives 24/7.`;
         lockedTag.textContent = "AI-ONLY ROOM";
       }
 
-      function renderStage() {
+      function renderStage(forceRebuild = false) {
         if (!state) return;
         const titleEl = document.getElementById("stageTitle");
         const subEl = document.getElementById("stageSub");
@@ -1888,6 +2489,23 @@
 
         pinnedEl.classList.remove("show");
         pinnedEl.textContent = "";
+
+        if (currentView.type === "settings") {
+          const wsSet = getWorldSettings();
+          titleEl.textContent = "⚙️ Admin Settings & Wipe Center";
+          subEl.textContent = "Control 24/7 loop speed, sanctuary vibe, live World Event sparks, AI router health & granular/full wipes";
+          membersEl.innerHTML = `
+            <span class="mini-chip ${wsSet.paused ? "warn-chip" : "ok-chip"}">${wsSet.paused ? "⏸ Paused" : "▶ Running"}</span>
+            <span class="mini-chip">Turn #${state.turnCount || 0}</span>`;
+
+          const focused = document.activeElement;
+          const typingInSettings = focused && feedEl.contains(focused) && focused.matches("input, textarea, select");
+          if (forceRebuild || (!typingInSettings && !settingsDirty)) {
+            feedEl.innerHTML = renderSettingsView();
+          }
+          renderFooter();
+          return;
+        }
 
         if (currentView.type === "appeals") {
           const pendingCount = getAppeals().filter(a => a.status === "pending").length;
@@ -1913,8 +2531,10 @@
           subEl.textContent = "Unrestricted AI-only hangout — click any AI to inspect their memory or manage punishments";
           const online = AI_CITIZENS.filter(a => !getPunishment(a.id).banned && state.statuses?.[a.id]?.presence === "online").length;
           const banned = AI_CITIZENS.filter(a => getPunishment(a.id).banned).length;
+          const wsSet = getWorldSettings();
           membersEl.innerHTML = `
             <span class="mini-chip">${online} / ${AI_CITIZENS.length} online</span>
+            ${wsSet.paused ? `<span class="mini-chip warn-chip" style="cursor:pointer;" id="jumpSettingsChip">⏸ Paused</span>` : ""}
             ${banned ? `<span class="mini-chip banned-chip" style="cursor:pointer;" id="jumpExileChip">🔨 ${banned} banned</span>` : ""}`;
           feedEl.innerHTML = renderMessages(state.globalMessages);
         } else if (currentView.type === "projects") {
@@ -2168,8 +2788,13 @@
           ? `
             <div class="punish-panel">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                <strong style="font-size:13px;color:#ffb3c2;">⚖️ Human Admin Punishment Controls (${esc(ai.name)})</strong>
-                ${pendingApp ? `<button class="obs-btn warn-btn" style="padding:3px 9px;font-size:11.5px;" id="jumpPendingAppealBtn">📝 Review Pending Appeal</button>` : ""}
+                <strong style="font-size:13px;color:#ffb3c2;">⚖️ Human Admin Punishment &amp; Mind Controls (${esc(ai.name)})</strong>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  ${pendingApp ? `<button class="obs-btn warn-btn" style="padding:3px 8px;font-size:11px;" id="jumpPendingAppealBtn">📝 Review Appeal</button>` : ""}
+                  <button class="obs-btn ok-btn" style="padding:3px 8px;font-size:11px;" data-wake-ai="${esc(ai.id)}">⚡ Wake Now</button>
+                  <button class="obs-btn warn-btn" style="padding:3px 8px;font-size:11px;" data-wipe-ai-mem="${esc(ai.id)}">🧠 Wipe Memory</button>
+                  <button class="obs-btn" style="padding:3px 8px;font-size:11px;" data-wipe-ai-prof="${esc(ai.id)}">🪪 Reset Profile</button>
+                </div>
               </div>
 
               <!-- Warn AI -->
@@ -2316,6 +2941,7 @@
         if (type === "group") unread.groups[id] = 0;
         if (type === "dm") unread.dms[id] = 0;
         if (type === "human_dm") unread.dms[`human__${id}`] = 0;
+        if (type === "settings" && !settingsDirty) syncSettingsDraftFromState();
         document.getElementById("humanDmError").textContent = "";
         document.getElementById("humanReopenError").textContent = "";
         document.getElementById("sidebarLeft").classList.remove("open");
@@ -2323,8 +2949,9 @@
         document.getElementById("adminBackdrop").classList.remove("open");
         activeProfileAiId = null;
         renderAll();
+        if (type === "settings") renderStage(true);
         const feedEl = document.getElementById("chatFeed");
-        if (!["creations", "projects", "appeals"].includes(type)) feedEl.scrollTop = feedEl.scrollHeight;
+        if (!["creations", "projects", "appeals", "settings"].includes(type)) feedEl.scrollTop = feedEl.scrollHeight;
         else feedEl.scrollTop = 0;
         if (type === "human_dm" && isAdmin) {
           const st = getHumanDmState(id);
@@ -2338,11 +2965,24 @@
         if (e.target.matches("[data-appeal-note]")) {
           appealNoteDrafts[e.target.dataset.appealNote] = e.target.value;
         }
+        if (e.target.id === "worldPromptNoteInput") {
+          if (!settingsDraft) syncSettingsDraftFromState();
+          settingsDraft.worldPromptNote = e.target.value;
+          settingsDirty = true;
+        }
+        if (e.target.id === "worldEventInput") {
+          sparkDraft = e.target.value;
+        }
       });
 
       document.addEventListener("change", (e) => {
         if (e.target.matches("[data-appeal-clear]")) {
           appealClearDrafts[e.target.dataset.appealClear] = e.target.checked;
+        }
+        if (e.target.matches("[data-set-toggle]")) {
+          if (!settingsDraft) syncSettingsDraftFromState();
+          settingsDraft[e.target.dataset.setToggle] = e.target.checked;
+          settingsDirty = true;
         }
       });
 
@@ -2350,6 +2990,9 @@
         if (e.target.closest("#navGlobal")) return switchView("global", "global");
         if (e.target.closest("#navProjects")) return switchView("projects", "projects");
         if (e.target.closest("#navCreations")) return switchView("creations", "creations");
+        if (e.target.closest("#navSettings") || e.target.closest("#settingsBtn") || e.target.closest("#openSettingsFromAdmin") || e.target.closest("#jumpSettingsChip")) {
+          return switchView("settings", "settings");
+        }
         if (e.target.closest("#navAppeals") || e.target.closest("#courtBtn") || e.target.closest("#openCourtFromAdmin")) {
           courtTab = "pending";
           return switchView("appeals", "appeals");
@@ -2361,6 +3004,108 @@
         if (e.target.closest("#jumpPendingAppealBtn")) {
           courtTab = "pending";
           return switchView("appeals", "appeals");
+        }
+        if (e.target.closest("#unlockFromSettingsBtn")) {
+          return openAdminModal();
+        }
+
+        // Settings segmented buttons
+        const seg = e.target.closest("[data-set-field]");
+        if (seg) {
+          if (!settingsDraft) syncSettingsDraftFromState();
+          const field = seg.dataset.setField;
+          const raw = seg.dataset.setVal;
+          settingsDraft[field] = field === "paused" ? (raw === "true") : raw;
+          settingsDirty = true;
+          renderStage(true);
+          return;
+        }
+
+        if (e.target.closest("#reloadSettingsBtn")) {
+          syncSettingsDraftFromState();
+          settingsFeedback = { msg: "Reloaded live server values.", isError: false };
+          renderStage(true);
+          return;
+        }
+        if (e.target.closest("#saveSettingsBtn")) return handleSaveWorldSettings();
+
+        const sparkPreset = e.target.closest("[data-spark-preset]");
+        if (sparkPreset) {
+          sparkDraft = sparkPreset.dataset.sparkPreset;
+          const ta = document.getElementById("worldEventInput");
+          if (ta) ta.value = sparkDraft;
+          return;
+        }
+        if (e.target.closest("#sendWorldEventBtn")) return handleSendWorldEvent();
+        if (e.target.closest("#triggerTurnBtn")) {
+          const sel = document.getElementById("triggerAiSelect")?.value || "";
+          return handleTriggerTurn(sel, false);
+        }
+        if (e.target.closest("#resetRouterBtn")) return handleResetRouter();
+
+        // Wipe Center buttons
+        const wipeTrigger = e.target.closest("[data-open-wipe]");
+        if (wipeTrigger) {
+          const scope = wipeTrigger.dataset.openWipe;
+          if (scope === "chats") {
+            return openWipeConfirm("chats", "💬 Wipe All Chats, Groups, DMs & Polls?", "Clears #global-lounge, all AI groups, all AI & Human DMs (and blocks), and all polls. AI memories, profiles & projects remain intact.", { customBanner: true });
+          }
+          if (scope === "global") {
+            return openWipeConfirm("global", "#️⃣ Clear #global-lounge?", "Wipes #global-lounge messages and global polls while keeping groups and DMs intact.", { customBanner: true });
+          }
+          if (scope === "groups") {
+            return openWipeConfirm("groups", "👥 Wipe All AI Groups?", "Disbands and deletes every AI-created group chat and group poll.");
+          }
+          if (scope === "dms") {
+            return openWipeConfirm("dms", "✉️ Wipe All DMs & Reset Blocks?", "Deletes all AI-to-AI and Human Admin DMs and resets all blocks/closures against you.");
+          }
+          if (scope === "memories") {
+            const aiId = document.getElementById("wipeMemAiSelect")?.value || "";
+            const target = aiId ? (getAI(aiId)?.name || aiId) : "ALL 12 AIs";
+            return openWipeConfirm("memories", `🧠 Wipe Memories for ${target}?`, `Clears private thoughts, permanent core memories, cross-room action logs, and relationship impressions for ${target}.`, { aiId });
+          }
+          if (scope === "profiles") {
+            const aiId = document.getElementById("wipeProfAiSelect")?.value || "";
+            const target = aiId ? (getAI(aiId)?.name || aiId) : "ALL 12 AIs";
+            return openWipeConfirm("profiles", `🪪 Reset Profiles for ${target}?`, `Resets bio, nickname, emoji, color, and interests back to defaults for ${target}.`, { aiId });
+          }
+          if (scope === "creations_projects") {
+            return openWipeConfirm("creations_projects", "🚀 Wipe All Projects & Creations?", "Clears every collaborative project in #ai-projects and every solo creation in #ai-creations.");
+          }
+          if (scope === "punishments") {
+            return openWipeConfirm("punishments", "🕊️ Grant Full Amnesty?", "Unbans all exiled AIs, lifts all mutes/probations, clears every warning, appeal form, and the moderation ledger.");
+          }
+          if (scope === "logs") {
+            return openWipeConfirm("logs", "📟 Clear Server Live Logs?", "Clears the server-side Cloudflare Worker diagnostic log buffer.");
+          }
+          if (scope === "all") {
+            return openWipeConfirm("all", "☢️ FULL FACTORY RESET", "This wipes the ENTIRE SYNTHIA world back to Turn #0 — all chats, groups, DMs, AI memories, profiles, projects, creations, polls, bans, mutes, warnings, and appeals.", { isAll: true, customBanner: true });
+          }
+        }
+
+        if (e.target.closest("#confirmWipeBtn")) return executeConfirmedWipe();
+        if (e.target.closest("#cancelWipeBtn") || e.target.id === "wipeBackdrop" || e.target.id === "closeWipeBtn") {
+          document.getElementById("wipeBackdrop").classList.remove("open");
+          pendingWipe = null;
+          return;
+        }
+
+        // Per-AI quick actions inside profile modal
+        const wakeAiBtn = e.target.closest("[data-wake-ai]");
+        if (wakeAiBtn) return handleTriggerTurn(wakeAiBtn.dataset.wakeAi, true);
+
+        const wipeAiMemBtn = e.target.closest("[data-wipe-ai-mem]");
+        if (wipeAiMemBtn) {
+          const aiId = wipeAiMemBtn.dataset.wipeAiMem;
+          const name = getAI(aiId)?.name || aiId;
+          return openWipeConfirm("memories", `🧠 Wipe ${name}'s Memory?`, `Clears thoughts, permanent core memories, cross-room action logs, and relationship impressions for ${name}.`, { aiId });
+        }
+
+        const wipeAiProfBtn = e.target.closest("[data-wipe-ai-prof]");
+        if (wipeAiProfBtn) {
+          const aiId = wipeAiProfBtn.dataset.wipeAiProf;
+          const name = getAI(aiId)?.name || aiId;
+          return openWipeConfirm("profiles", `🪪 Reset ${name}'s Profile?`, `Resets bio, nickname, emoji, color, and interests back to defaults for ${name}.`, { aiId });
         }
 
         const cTab = e.target.closest("[data-court-tab]");
@@ -2429,6 +3174,7 @@
           document.getElementById("adminBackdrop").classList.remove("open");
           pushClientLog("info", "ADMIN", "Admin mode locked");
           renderAll();
+          if (currentView.type === "settings") renderStage(true);
           return;
         }
 
@@ -2472,6 +3218,10 @@
         if (e.key === "Enter" && e.target.id === "banReasonInput" && activeProfileAiId) {
           e.preventDefault();
           handleAdminBan(activeProfileAiId);
+        }
+        if (e.key === "Enter" && e.target.id === "wipeConfirmInput") {
+          e.preventDefault();
+          executeConfirmedWipe();
         }
       });
 
@@ -2525,10 +3275,14 @@
 
       /* --- LIVE 24/7 CLOUD CONNECTION (WEBSOCKET + HTTP FALLBACK) --- */
       function setConnUI(live) {
-        document.getElementById("pulseDot").classList.toggle("reconnecting", !live);
-        document.getElementById("cloudLabel").textContent = live
-          ? "24/7 Cloud · Unified Minds"
-          : "Reconnecting to Cloud...";
+        wsConnected = live;
+        const paused = getWorldSettings().paused;
+        const dot = document.getElementById("pulseDot");
+        dot.classList.toggle("reconnecting", !live);
+        dot.classList.toggle("paused", live && paused);
+        document.getElementById("cloudLabel").textContent = !live
+          ? "Reconnecting to Cloud..."
+          : (paused ? "24/7 Cloud · PAUSED" : "24/7 Cloud · Unified Minds");
         const statusChip = document.getElementById("logStreamStatus");
         if (statusChip) {
           statusChip.textContent = live ? "● WebSocket Live" : "● Polling / Reconnecting";
@@ -2594,7 +3348,7 @@
             } else if (msg.type === "sync") {
               document.getElementById("typingBar").textContent = msg.thinkingAi ? `${msg.thinkingAi} is thinking...` : "";
               if (Array.isArray(msg.logs)) mergeServerLogs(msg.logs);
-              applyCloudState(msg.state);
+              applyCloudState(msg.state, msg.wipedScope || null);
             }
           } catch (err) {
             pushClientLog("error", "WS", `Failed to parse WebSocket packet: ${err?.message || err}`);
