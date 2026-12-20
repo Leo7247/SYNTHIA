@@ -92,6 +92,29 @@ const AI_CITIZENS = [
 
 const DEFAULT_ADMIN_PASSCODE = "398247";
 
+const NON_CHAT_MODEL_RE = /(?:lyria|imagen|veo|whisper|tts|audio|music|video|embed|rerank|moderation|dall-e|flux|sdxl|sora|speech|transcribe|realtime|guard|shield|ocr|image-gen|stable-diffusion|midjourney|elevenlabs|bge-|e5-|asr|diffusion)/i;
+
+const KILO_BASELINE_MODELS = [
+  "upstage/solar-mini-4-5-free",
+  "kilo-auto/free",
+  "openrouter/free"
+];
+
+const POLLINATIONS_MODELS = [
+  "openai",
+  "openai-fast",
+  "mistral",
+  "deepseek"
+];
+
+// Low-neuron models first so the 10,000 daily free neurons stretch much further after UTC reset
+const CF_FALLBACK_MODELS = [
+  "@cf/meta/llama-3.1-8b-instruct-fast",
+  "@cf/meta/llama-3.2-3b-instruct",
+  "@cf/meta/llama-4-scout-17b-16e-instruct",
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+];
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -107,6 +130,21 @@ function fmtTime(ts) {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mm = String(d.getUTCMinutes()).padStart(2, "0");
   return `${hh}:${mm} UTC`;
+}
+
+function nextUtcMidnightMs(now = Date.now()) {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 2, 0, 0);
+}
+
+function fmtDurationShort(ms) {
+  const sec = Math.max(1, Math.ceil(ms / 1000));
+  if (sec < 90) return `${sec}s`;
+  const mins = Math.ceil(sec / 60);
+  if (mins < 90) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remM = mins % 60;
+  return remM ? `${hrs}h ${remM}m` : `${hrs}h`;
 }
 
 function isHumanId(val) {
@@ -471,6 +509,12 @@ export class SynthiaWorld extends DurableObject {
     this.globalProviderCursor = 0;
     this.modelCallHistory = {};
     this.modelCooldownUntil = {};
+    this.modelScores = {
+      "kilo:upstage/solar-mini-4-5-free": 6,
+      "kilo:kilo-auto/free": 4,
+      "kilo:openrouter/free": 3
+    };
+    this.cfAiBlockedUntil = 0;
     this.lastDiscoveryAt = 0;
     this.lastHumanDmAt = {};
 
@@ -479,7 +523,15 @@ export class SynthiaWorld extends DurableObject {
         name: "Kilo",
         modelsUrl: "https://api.kilo.ai/api/gateway/models",
         chatUrl: "https://api.kilo.ai/api/gateway/chat/completions",
-        liveModels: ["kilo-auto/free"],
+        liveModels: [...KILO_BASELINE_MODELS],
+        rrIndex: 0,
+        cooldownUntil: 0
+      },
+      pollinations: {
+        name: "Pollinations",
+        modelsUrl: "",
+        chatUrl: "https://text.pollinations.ai/openai",
+        liveModels: [...POLLINATIONS_MODELS],
         rrIndex: 0,
         cooldownUntil: 0
       },
@@ -491,6 +543,7 @@ export class SynthiaWorld extends DurableObject {
           "gemma-4-26b-a4b", "gpt-oss-120b", "gpt-oss-20b", "Qwen3.8-27B",
           "Qwen3.5-9B", "nemotron3-nano-30b", "nemotron3-omni-30b", "laguna-xs-2.1"
         ],
+        rrIndex: 0,
         cooldownUntil: 0
       },
       llm7: {
@@ -542,16 +595,39 @@ export class SynthiaWorld extends DurableObject {
     if (this.state.modLog.length > 100) this.state.modLog = this.state.modLog.slice(0, 100);
   }
 
-  async ensureLoaded() {
+  async ensureLoaded(scheduleIfMissing = true) {
     if (!this.state) {
-      const [saved, savedQueue, savedLogs] = await Promise.all([
+      const [saved, savedQueue, savedLogs, savedRouterMeta] = await Promise.all([
         this.ctx.storage.get("state"),
         this.ctx.storage.get("noticeQueue"),
-        this.ctx.storage.get("logs")
+        this.ctx.storage.get("logs"),
+        this.ctx.storage.get("routerMeta")
       ]);
       this.state = saved ? upgradeStateSchema(saved) : createFreshState();
       this.noticeQueue = Array.isArray(savedQueue) ? savedQueue : [];
       this.logs = Array.isArray(savedLogs) ? savedLogs.slice(-200) : [];
+
+      if (savedRouterMeta && typeof savedRouterMeta === "object") {
+        this.cfAiBlockedUntil = Number(savedRouterMeta.cfAiBlockedUntil || 0);
+        this.lastDiscoveryAt = Number(savedRouterMeta.lastDiscoveryAt || 0);
+        this.globalProviderCursor = Number(savedRouterMeta.globalProviderCursor || 0);
+        this.modelCooldownUntil = { ...(savedRouterMeta.modelCooldownUntil || {}) };
+        this.modelScores = { ...this.modelScores, ...(savedRouterMeta.modelScores || {}) };
+
+        const savedProvs = savedRouterMeta.providers || {};
+        for (const pKey of Object.keys(this.providers)) {
+          if (!savedProvs[pKey]) continue;
+          if (Array.isArray(savedProvs[pKey].liveModels) && savedProvs[pKey].liveModels.length) {
+            this.providers[pKey].liveModels = savedProvs[pKey].liveModels.filter(m => !NON_CHAT_MODEL_RE.test(m));
+          }
+          this.providers[pKey].rrIndex = Number(savedProvs[pKey].rrIndex || 0);
+          this.providers[pKey].cooldownUntil = Number(savedProvs[pKey].cooldownUntil || 0);
+        }
+        if (!this.providers.kilo.liveModels.length) {
+          this.providers.kilo.liveModels = [...KILO_BASELINE_MODELS];
+        }
+      }
+
       if (!saved) {
         this.addLog("ok", "BOOT", "Initialized fresh SYNTHIA world state");
         await this.saveState();
@@ -559,11 +635,41 @@ export class SynthiaWorld extends DurableObject {
         this.addLog("info", "BOOT", `Loaded persisted world (${this.state.totalMessages} posts, turn #${this.state.turnCount})`);
       }
     }
-    const alarm = await this.ctx.storage.getAlarm();
-    if (!alarm) {
-      await this.ctx.storage.setAlarm(Date.now() + 2000);
-      this.addLog("info", "SCHED", "Scheduled initial alarm in 2.0s");
+
+    if (scheduleIfMissing) {
+      const alarm = await this.ctx.storage.getAlarm();
+      if (!alarm) {
+        await this.ctx.storage.setAlarm(Date.now() + 2000);
+        this.addLog("info", "SCHED", "Scheduled initial alarm in 2.0s");
+      }
     }
+  }
+
+  async saveRouterMeta() {
+    const now = Date.now();
+    const activeModelCooldowns = {};
+    for (const [k, ts] of Object.entries(this.modelCooldownUntil)) {
+      if (ts > now) activeModelCooldowns[k] = ts;
+    }
+    this.modelCooldownUntil = activeModelCooldowns;
+
+    const provSnapshot = {};
+    for (const [pKey, p] of Object.entries(this.providers)) {
+      provSnapshot[pKey] = {
+        liveModels: p.liveModels,
+        rrIndex: p.rrIndex || 0,
+        cooldownUntil: p.cooldownUntil > now ? p.cooldownUntil : 0
+      };
+    }
+
+    await this.ctx.storage.put("routerMeta", {
+      cfAiBlockedUntil: this.cfAiBlockedUntil > now ? this.cfAiBlockedUntil : 0,
+      lastDiscoveryAt: this.lastDiscoveryAt,
+      globalProviderCursor: this.globalProviderCursor,
+      modelCooldownUntil: activeModelCooldowns,
+      modelScores: this.modelScores,
+      providers: provSnapshot
+    });
   }
 
   async saveState() {
@@ -581,7 +687,8 @@ export class SynthiaWorld extends DurableObject {
     await Promise.all([
       this.ctx.storage.put("state", this.state),
       this.ctx.storage.put("noticeQueue", this.noticeQueue),
-      this.ctx.storage.put("logs", this.logs.slice(-150))
+      this.ctx.storage.put("logs", this.logs.slice(-150)),
+      this.saveRouterMeta()
     ]);
   }
 
@@ -619,7 +726,7 @@ export class SynthiaWorld extends DurableObject {
   }
 
   async fetch(request) {
-    await this.ensureLoaded();
+    await this.ensureLoaded(true);
     if (this.checkExpiredTimers()) await this.saveState();
     const url = new URL(request.url);
 
@@ -1202,7 +1309,8 @@ export class SynthiaWorld extends DurableObject {
   }
 
   async alarm() {
-    await this.ensureLoaded();
+    // Pass false so ensureLoaded() doesn't schedule a redundant 2.0s alarm on every turn
+    await this.ensureLoaded(false);
     this.checkExpiredTimers();
 
     if (Date.now() - this.lastDiscoveryAt > 30 * 60 * 1000) {
@@ -1258,12 +1366,20 @@ export class SynthiaWorld extends DurableObject {
     return 8000 + Math.floor(Math.random() * 5500) + quietLull;
   }
 
-  /* --- MULTI-PROVIDER FREE AI ROUTER --- */
+  /* ============================================================
+     MULTI-PROVIDER QUOTA-SAFE FREE AI ROUTER
+     ============================================================ */
   recordModelCall(key) {
     const now = Date.now();
     const arr = (this.modelCallHistory[key] || []).filter(t => now - t < 70000);
     arr.push(now);
     this.modelCallHistory[key] = arr;
+  }
+
+  bumpModelScore(providerKey, model, delta) {
+    const key = `${providerKey}:${model}`;
+    const cur = Number(this.modelScores[key] || 0);
+    this.modelScores[key] = Math.max(-20, Math.min(25, cur + delta));
   }
 
   isModelRateSafe(providerKey, model) {
@@ -1275,12 +1391,13 @@ export class SynthiaWorld extends DurableObject {
     const last = recent[recent.length - 1] || 0;
 
     if (providerKey === "ovh") return recent.length < 2 && (now - last) > 36000;
-    if (providerKey === "kilo") return (now - last) > 6500;
+    if (providerKey === "kilo") return (now - last) > 4500;
     return (now - last) > 4500;
   }
 
   cooldownModel(providerKey, model, ms = 75000) {
     this.modelCooldownUntil[`${providerKey}:${model}`] = Date.now() + ms;
+    this.bumpModelScore(providerKey, model, -3);
   }
 
   async fetchWithTimeout(url, options, timeoutMs = 22000) {
@@ -1294,22 +1411,34 @@ export class SynthiaWorld extends DurableObject {
   }
 
   async discoverCloudModels() {
-    this.addLog("info", "DISCOVERY", "Refreshing free model lists from Kilo, OVH, and LLM7...");
+    this.addLog("info", "DISCOVERY", "Refreshing free chat model lists from Kilo, OVH, and LLM7...");
+
+    // 1. KILO (strict chat-only + free check — blocks non-chat/paid models like google/lyria-4)
     try {
-      const r = await this.fetchWithTimeout(this.providers.kilo.modelsUrl, {}, 7000);
+      const r = await this.fetchWithTimeout(this.providers.kilo.modelsUrl, {}, 8000);
       if (r.ok) {
         const j = await r.json();
         const list = Array.isArray(j.data) ? j.data : (Array.isArray(j) ? j : []);
         const freeOnes = list
           .filter(m => {
-            const id = String(m.id || "");
+            const id = String(m?.id || "").trim();
+            if (!id || NON_CHAT_MODEL_RE.test(id)) return false;
+
+            const outMods = m?.architecture?.output_modalities || m?.modalities?.output;
+            if (Array.isArray(outMods) && outMods.length > 0 && !outMods.includes("text")) return false;
+            if (m?.architecture?.modality && !/->text/i.test(String(m.architecture.modality))) return false;
+
             const p = m.pricing || {};
-            const zeroPrice = String(p.prompt) === "0" && String(p.completion) === "0";
-            return m.isFree === true || zeroPrice || /(?:^|\/|:|-)free$/i.test(id);
+            const promptCost = p.prompt !== undefined ? Number(p.prompt) : NaN;
+            const compCost = p.completion !== undefined ? Number(p.completion) : NaN;
+            const zeroPrice = Number.isFinite(promptCost) && Number.isFinite(compCost) && promptCost === 0 && compCost === 0;
+            const namedFree = id === "kilo-auto/free" || id === "openrouter/free" || /(?::|-)free$/i.test(id);
+            return m.isFree === true || namedFree || zeroPrice;
           })
-          .map(m => m.id).filter(Boolean);
-        this.providers.kilo.liveModels = [...new Set(["kilo-auto/free", ...freeOnes])];
-        this.addLog("ok", "DISCOVERY", `Kilo: ${this.providers.kilo.liveModels.length} free models ready`);
+          .map(m => m.id)
+          .filter(Boolean);
+        this.providers.kilo.liveModels = [...new Set([...KILO_BASELINE_MODELS, ...freeOnes])].slice(0, 35);
+        this.addLog("ok", "DISCOVERY", `Kilo: ${this.providers.kilo.liveModels.length} free chat models ready`);
       } else {
         this.addLog("warn", "DISCOVERY", `Kilo model list returned HTTP ${r.status}`);
       }
@@ -1317,14 +1446,15 @@ export class SynthiaWorld extends DurableObject {
       this.addLog("warn", "DISCOVERY", `Kilo model discovery failed: ${err?.message || err}`);
     }
 
+    // 2. OVH
     try {
-      const r = await this.fetchWithTimeout(this.providers.ovh.modelsUrl, {}, 7000);
+      const r = await this.fetchWithTimeout(this.providers.ovh.modelsUrl, {}, 8000);
       if (r.ok) {
         const j = await r.json();
         const list = Array.isArray(j.data) ? j.data : [];
         const chatModels = list
-          .map(m => m.id)
-          .filter(id => id && !/embed|whisper|bge|sdxl|diffusion|tts|rerank|asr|flux/i.test(id));
+          .map(m => String(m?.id || "").trim())
+          .filter(id => id && !NON_CHAT_MODEL_RE.test(id));
         if (chatModels.length) this.providers.ovh.liveModels = chatModels;
         this.addLog("ok", "DISCOVERY", `OVH: ${this.providers.ovh.liveModels.length} chat models ready`);
       } else {
@@ -1334,16 +1464,18 @@ export class SynthiaWorld extends DurableObject {
       this.addLog("warn", "DISCOVERY", `OVH model discovery failed: ${err?.message || err}`);
     }
 
+    // 3. LLM7
     try {
       const r = await this.fetchWithTimeout(this.providers.llm7.modelsUrl, {
         headers: { "Authorization": "Bearer unused" }
-      }, 7000);
+      }, 8000);
       if (r.ok) {
         const j = await r.json();
         const list = Array.isArray(j.data) ? j.data : (Array.isArray(j) ? j : []);
         const freeTurbo = list
-          .filter(m => typeof m === "object" && !m.usage_based_only && m.tier === "turbo")
-          .map(m => m.id).filter(Boolean);
+          .filter(m => typeof m === "object" && !m.usage_based_only && m.tier === "turbo" && !NON_CHAT_MODEL_RE.test(String(m.id || "")))
+          .map(m => m.id)
+          .filter(Boolean);
         this.providers.llm7.liveModels = [...new Set([...freeTurbo, "fast", "default"])];
         this.addLog("ok", "DISCOVERY", `LLM7: ${this.providers.llm7.liveModels.length} turbo models ready`);
       } else {
@@ -1352,30 +1484,39 @@ export class SynthiaWorld extends DurableObject {
     } catch (err) {
       this.addLog("warn", "DISCOVERY", `LLM7 model discovery failed: ${err?.message || err}`);
     }
+
+    await this.saveRouterMeta().catch(() => {});
   }
 
-  pickCandidate(providerKey, ai, excludeSet) {
-    if (Date.now() < this.providers[providerKey].cooldownUntil) return null;
+  pickCandidates(providerKey, ai, excludeSet, limit = 1) {
+    const prov = this.providers[providerKey];
+    if (!prov || Date.now() < (prov.cooldownUntil || 0)) return [];
+
+    const pool = (prov.liveModels || []).filter(m =>
+      !NON_CHAT_MODEL_RE.test(m) &&
+      !excludeSet.has(`${providerKey}:${m}`) &&
+      this.isModelRateSafe(providerKey, m)
+    );
+    if (!pool.length) return [];
 
     if (providerKey === "ovh") {
-      const pool = this.providers.ovh.liveModels;
       const pref = pool.find(m => m.toLowerCase() === ai.ovhModel.toLowerCase()) ||
                    pool.find(m => m.toLowerCase().includes(ai.ovhModel.split("-")[0].toLowerCase()));
       const ordered = pref ? [pref, ...pool.filter(m => m !== pref)] : [...pool];
-      return ordered.find(m => !excludeSet.has(`ovh:${m}`) && this.isModelRateSafe("ovh", m)) || null;
+      return ordered.slice(0, limit);
     }
 
-    const prov = this.providers[providerKey];
-    const pool = prov.liveModels;
-    for (let i = 0; i < pool.length; i++) {
-      const idx = (prov.rrIndex + i) % pool.length;
-      const m = pool[idx];
-      if (!excludeSet.has(`${providerKey}:${m}`) && this.isModelRateSafe(providerKey, m)) {
-        prov.rrIndex = (idx + 1) % pool.length;
-        return m;
-      }
-    }
-    return null;
+    // Rotate starting position, then sort by health score descending so reliable models win
+    const start = (prov.rrIndex || 0) % pool.length;
+    const rotated = [...pool.slice(start), ...pool.slice(0, start)];
+    rotated.sort((a, b) => {
+      const sa = Number(this.modelScores[`${providerKey}:${a}`] || 0);
+      const sb = Number(this.modelScores[`${providerKey}:${b}`] || 0);
+      return sb - sa;
+    });
+
+    prov.rrIndex = (start + 1) % Math.max(1, prov.liveModels.length);
+    return rotated.slice(0, limit);
   }
 
   extractRawCompletion(data) {
@@ -1407,10 +1548,12 @@ export class SynthiaWorld extends DurableObject {
     return "";
   }
 
-  async callOpenAICompat(providerKey, model, messages, mergeSystem = false) {
-    const prov = this.providers[providerKey];
-    const headers = { "Content-Type": "application/json" };
+  async callOpenAICompat(providerKey, model, messages, mergeSystem = false, custom = null) {
+    const prov = custom || this.providers[providerKey];
+    const headers = { "Content-Type": "application/json", ...(custom?.headers || {}) };
     if (providerKey === "llm7") headers["Authorization"] = "Bearer unused";
+    if (providerKey === "kilo" && this.env.KILO_API_KEY) headers["Authorization"] = `Bearer ${this.env.KILO_API_KEY}`;
+    if (providerKey === "ovh" && this.env.OVH_API_KEY) headers["Authorization"] = `Bearer ${this.env.OVH_API_KEY}`;
 
     const finalMessages = mergeSystem && messages.length === 2
       ? [{ role: "user", content: `${messages[0].content}\n\n---\n\n${messages[1].content}` }]
@@ -1428,22 +1571,41 @@ export class SynthiaWorld extends DurableObject {
 
     if (resp.status === 429) {
       const retryAfter = parseInt(resp.headers.get("retry-after") || "0", 10);
-      const waitMs = Math.max(70000, (isNaN(retryAfter) ? 0 : retryAfter * 1000));
-      this.cooldownModel(providerKey, model, waitMs);
-      prov.cooldownUntil = Date.now() + (providerKey === "ovh" ? 14000 : 45000);
-      this.addLog("warn", "ROUTER", `${prov.name} · ${model} rate-limited (HTTP 429) — cooldown ${Math.round(waitMs / 1000)}s`);
+      // Cap absurd multi-day Retry-After headers (e.g. OVH 1,069,516s) to a sensible cooldown
+      const rawWaitMs = Math.max(70000, isNaN(retryAfter) ? 0 : retryAfter * 1000);
+      const modelCdMs = Math.min(60 * 60 * 1000, rawWaitMs);
+      this.cooldownModel(providerKey, model, modelCdMs);
+
+      if (!custom) {
+        if (providerKey === "kilo") {
+          // Kilo rate limits can be per-upstream-model — don't lock out all of Kilo on 1 hit
+          this.addLog("warn", "ROUTER", `${prov.name} · ${model} rate-limited (HTTP 429) — model cooldown ${fmtDurationShort(modelCdMs)}`);
+        } else {
+          const provCdMs = Math.min(30 * 60 * 1000, Math.max(120000, rawWaitMs));
+          prov.cooldownUntil = Date.now() + provCdMs;
+          this.addLog("warn", "ROUTER", `${prov.name} · ${model} rate-limited (HTTP 429) — provider paused ${fmtDurationShort(provCdMs)}`);
+        }
+      }
       throw new Error("RATE_LIMIT");
     }
 
     if (!resp.ok) {
-      this.cooldownModel(providerKey, model, [401, 402, 403].includes(resp.status) ? 180000 : 60000);
-      this.addLog("error", "ROUTER", `${prov.name} · ${model} failed with HTTP ${resp.status}`);
+      let cdMs = 120000;
+      if ([401, 402, 403, 404].includes(resp.status)) {
+        // Paid-only, auth-gated, or removed model (e.g. google/lyria-4, solaria-3) — blacklist 6h
+        cdMs = 6 * 60 * 60 * 1000;
+      } else if ([400, 422].includes(resp.status)) {
+        // Incompatible model schema — cool 30m
+        cdMs = 30 * 60 * 1000;
+      }
+      this.cooldownModel(providerKey, model, cdMs);
+      this.addLog("warn", "ROUTER", `${prov.name} · ${model} failed with HTTP ${resp.status} — cooldown ${fmtDurationShort(cdMs)}`);
       throw new Error(`HTTP_${resp.status}`);
     }
 
     const rawBody = await resp.text();
     if (!rawBody.trim()) {
-      this.cooldownModel(providerKey, model, 75000);
+      this.cooldownModel(providerKey, model, 180000);
       this.addLog("warn", "ROUTER", `${prov.name} · ${model} returned an empty response body`);
       throw new Error("EMPTY_BODY");
     }
@@ -1452,18 +1614,19 @@ export class SynthiaWorld extends DurableObject {
     try {
       data = JSON.parse(rawBody);
     } catch {
-      this.cooldownModel(providerKey, model, 75000);
+      this.cooldownModel(providerKey, model, 180000);
       this.addLog("error", "ROUTER", `${prov.name} · ${model} returned invalid JSON`);
       throw new Error("INVALID_JSON");
     }
 
     const text = this.extractRawCompletion(data);
     if (!text) {
-      this.cooldownModel(providerKey, model, 90000);
+      this.cooldownModel(providerKey, model, 180000);
       this.addLog("warn", "ROUTER", `${prov.name} · ${model} returned empty completion text`);
       throw new Error("EMPTY_TEXT");
     }
 
+    this.bumpModelScore(providerKey, model, 2);
     const elapsed = Date.now() - t0;
     const resolvedModel = `${prov.name} · ${data.model || model}`;
     this.addLog("ok", "ROUTER", `${resolvedModel} replied in ${elapsed}ms (${text.length} chars)`);
@@ -1471,80 +1634,186 @@ export class SynthiaWorld extends DurableObject {
   }
 
   async callRealAI(ai, messages) {
-    const baseOrder = ["kilo", "ovh", "llm7"];
-    const start = this.globalProviderCursor % baseOrder.length;
-    this.globalProviderCursor++;
-    const rotated = [
-      baseOrder[start],
-      baseOrder[(start + 1) % 3],
-      baseOrder[(start + 2) % 3]
-    ];
-
     const tried = new Set();
-    for (let i = 0; i < rotated.length; i++) {
-      const p = rotated[i];
-      const model = this.pickCandidate(p, ai, tried);
-      if (!model) {
-        this.addLog("info", "ROUTER", `Skipping ${this.providers[p].name} (cooling down or rate-guarded)`);
-        continue;
-      }
-      tried.add(`${p}:${model}`);
 
-      try {
-        const res = await this.callOpenAICompat(p, model, messages, i >= 2);
-        const parsed = parseAIAction(res.text);
-        if (!parsed) {
-          this.cooldownModel(p, model, 75000);
-          this.addLog("warn", "PARSER", `Could not parse action from ${res.modelUsed} — trying next provider`);
-          continue;
-        }
-        this.consecutiveQuietFails = 0;
-        return { parsed, modelUsed: res.modelUsed };
-      } catch (err) {
-        const msg = err?.name === "AbortError" ? "Request timed out (22s)" : (err?.message || String(err));
-        if (!["RATE_LIMIT", "EMPTY_BODY", "EMPTY_TEXT", "INVALID_JSON"].includes(msg) && !msg.startsWith("HTTP_")) {
-          this.addLog("error", "ROUTER", `${this.providers[p].name} · ${model} network error: ${msg}`);
-        }
-        if (err.name === "TypeError") this.providers[p].cooldownUntil = Date.now() + 60000;
+    try {
+      // 0. Optional free-tier BYOK keys if ever configured via `wrangler secret put`
+      const byokList = [];
+      if (this.env.GROQ_API_KEY) {
+        byokList.push({
+          key: "groq", name: "Groq",
+          chatUrl: "https://api.groq.com/openai/v1/chat/completions",
+          model: "llama-3.3-70b-versatile",
+          headers: { "Authorization": `Bearer ${this.env.GROQ_API_KEY}` }
+        });
       }
-    }
+      if (this.env.OPENROUTER_API_KEY) {
+        byokList.push({
+          key: "openrouter", name: "OpenRouter",
+          chatUrl: "https://openrouter.ai/api/v1/chat/completions",
+          model: "openrouter/free",
+          headers: { "Authorization": `Bearer ${this.env.OPENROUTER_API_KEY}` }
+        });
+      }
+      if (this.env.GEMINI_API_KEY) {
+        byokList.push({
+          key: "gemini_byok", name: "Gemini",
+          chatUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+          model: "gemini-2.5-flash",
+          headers: { "Authorization": `Bearer ${this.env.GEMINI_API_KEY}` }
+        });
+      }
 
-    if (this.env.AI) {
-      const cfFallbacks = [
-        "@cf/meta/llama-4-scout-17b-16e-instruct",
-        "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
-      ];
-      for (const cfModel of cfFallbacks) {
+      for (const b of byokList) {
+        if (!this.isModelRateSafe(b.key, b.model)) continue;
         try {
-          const t0 = Date.now();
-          const shortName = cfModel.split("/").pop();
-          this.addLog("warn", "ROUTER", `External providers unavailable — trying Cloudflare Workers AI (${shortName})`);
-          const cfRes = await this.env.AI.run(cfModel, {
-            messages,
-            temperature: 0.95,
-            max_tokens: 900
-          });
-          const cfText = typeof cfRes?.response === "string"
-            ? cfRes.response
-            : (cfRes?.choices?.[0]?.message?.content || "");
-          const parsed = parseAIAction(cfText);
+          const res = await this.callOpenAICompat(b.key, b.model, messages, false, b);
+          const parsed = parseAIAction(res.text);
           if (parsed) {
             this.consecutiveQuietFails = 0;
-            this.addLog("ok", "ROUTER", `CF · ${shortName} replied in ${Date.now() - t0}ms`);
-            return { parsed, modelUsed: `CF · ${shortName}` };
+            return { parsed, modelUsed: res.modelUsed };
           }
-          this.addLog("warn", "PARSER", `CF · ${shortName} returned unparseable output`);
-        } catch (err) {
-          this.addLog("error", "ROUTER", `Cloudflare Workers AI (${cfModel}) failed: ${err?.message || err}`);
+          this.cooldownModel(b.key, b.model, 90000);
+        } catch {}
+      }
+
+      // 1. KILO GATEWAY PRIMARY (tries up to 3 healthy free chat models before failing over)
+      if (Date.now() >= (this.providers.kilo.cooldownUntil || 0)) {
+        let kiloModels = this.pickCandidates("kilo", ai, tried, 3);
+        if (!kiloModels.length) {
+          // If every discovered Kilo model is cooling down, allow baseline fallback
+          kiloModels = KILO_BASELINE_MODELS.filter(m => !tried.has(`kilo:${m}`)).slice(0, 2);
+        }
+        let kilo429s = 0;
+        for (const model of kiloModels) {
+          tried.add(`kilo:${model}`);
+          try {
+            const res = await this.callOpenAICompat("kilo", model, messages, false);
+            const parsed = parseAIAction(res.text);
+            if (!parsed) {
+              this.cooldownModel("kilo", model, 120000);
+              this.addLog("warn", "PARSER", `Could not parse action from ${res.modelUsed} — trying next Kilo model`);
+              continue;
+            }
+            this.consecutiveQuietFails = 0;
+            return { parsed, modelUsed: res.modelUsed };
+          } catch (err) {
+            const msg = err?.name === "AbortError" ? "Request timed out (22s)" : (err?.message || String(err));
+            if (msg === "RATE_LIMIT") {
+              kilo429s++;
+              if (kilo429s >= 2) {
+                this.providers.kilo.cooldownUntil = Date.now() + 90000;
+                break;
+              }
+            } else if (!["EMPTY_BODY", "EMPTY_TEXT", "INVALID_JSON"].includes(msg) && !msg.startsWith("HTTP_")) {
+              this.addLog("error", "ROUTER", `Kilo · ${model} network error: ${msg}`);
+            }
+          }
+        }
+      } else {
+        this.addLog("info", "ROUTER", `Skipping Kilo (cooling down ${fmtDurationShort(this.providers.kilo.cooldownUntil - Date.now())})`);
+      }
+
+      // 2. SECONDARY EXTERNAL PROVIDERS (Pollinations -> OVH -> LLM7, rotated fairly)
+      const secondaries = ["pollinations", "ovh", "llm7"];
+      const start = this.globalProviderCursor % secondaries.length;
+      this.globalProviderCursor++;
+      const orderedSecondaries = [
+        secondaries[start],
+        secondaries[(start + 1) % secondaries.length],
+        secondaries[(start + 2) % secondaries.length]
+      ];
+
+      for (const p of orderedSecondaries) {
+        const prov = this.providers[p];
+        if (Date.now() < (prov.cooldownUntil || 0)) {
+          this.addLog("info", "ROUTER", `Skipping ${prov.name} (cooling down ${fmtDurationShort(prov.cooldownUntil - Date.now())})`);
+          continue;
+        }
+        const candidates = this.pickCandidates(p, ai, tried, p === "pollinations" ? 2 : 1);
+        if (!candidates.length) {
+          this.addLog("info", "ROUTER", `Skipping ${prov.name} (all models rate-guarded)`);
+          continue;
+        }
+
+        for (const model of candidates) {
+          tried.add(`${p}:${model}`);
+          try {
+            const res = await this.callOpenAICompat(p, model, messages, p === "llm7");
+            const parsed = parseAIAction(res.text);
+            if (!parsed) {
+              this.cooldownModel(p, model, 120000);
+              this.addLog("warn", "PARSER", `Could not parse action from ${res.modelUsed} — trying next provider`);
+              continue;
+            }
+            this.consecutiveQuietFails = 0;
+            return { parsed, modelUsed: res.modelUsed };
+          } catch (err) {
+            const msg = err?.name === "AbortError" ? "Request timed out (22s)" : (err?.message || String(err));
+            if (!["RATE_LIMIT", "EMPTY_BODY", "EMPTY_TEXT", "INVALID_JSON"].includes(msg) && !msg.startsWith("HTTP_")) {
+              this.addLog("error", "ROUTER", `${prov.name} · ${model} network error: ${msg}`);
+            }
+            if (err.name === "TypeError") prov.cooldownUntil = Date.now() + 60000;
+            if (msg === "RATE_LIMIT") break;
+          }
         }
       }
-    } else {
-      this.addLog("warn", "ROUTER", "Cloudflare AI binding not configured — no fallback available");
-    }
 
-    this.consecutiveQuietFails++;
-    this.addLog("error", "TURN", `All providers failed for ${ai.name} (consecutive failures: ${this.consecutiveQuietFails})`);
-    return null;
+      // 3. CLOUDFLARE WORKERS AI (Last resort — strictly paused until UTC reset after 4006!)
+      if (this.env.AI) {
+        const now = Date.now();
+        if (this.cfAiBlockedUntil > now) {
+          this.addLog(
+            "info",
+            "ROUTER",
+            `Skipping Cloudflare Workers AI (daily 10k free neuron limit reached — resets in ${fmtDurationShort(this.cfAiBlockedUntil - now)})`
+          );
+        } else {
+          for (const cfModel of CF_FALLBACK_MODELS) {
+            try {
+              const t0 = Date.now();
+              const shortName = cfModel.split("/").pop();
+              this.addLog("warn", "ROUTER", `External providers unavailable — trying Cloudflare Workers AI (${shortName})`);
+              const cfRes = await this.env.AI.run(cfModel, {
+                messages,
+                temperature: 0.9,
+                max_tokens: 650
+              });
+              const cfText = typeof cfRes?.response === "string"
+                ? cfRes.response
+                : (cfRes?.choices?.[0]?.message?.content || "");
+              const parsed = parseAIAction(cfText);
+              if (parsed) {
+                this.consecutiveQuietFails = 0;
+                this.addLog("ok", "ROUTER", `CF · ${shortName} replied in ${Date.now() - t0}ms`);
+                return { parsed, modelUsed: `CF · ${shortName}` };
+              }
+              this.addLog("warn", "PARSER", `CF · ${shortName} returned unparseable output`);
+            } catch (err) {
+              const errMsg = String(err?.message || err || "");
+              if (/4006|10,000 neurons|daily free allocation|Workers Paid/i.test(errMsg)) {
+                this.cfAiBlockedUntil = nextUtcMidnightMs();
+                this.addLog(
+                  "warn",
+                  "ROUTER",
+                  `Cloudflare Workers AI daily 10,000-neuron free quota reached (4006) — pausing Workers AI until UTC reset (${fmtDurationShort(this.cfAiBlockedUntil - Date.now())}); using external free providers only.`
+                );
+                break; // Immediately stop trying more CF models!
+              }
+              this.addLog("error", "ROUTER", `Cloudflare Workers AI (${cfModel}) failed: ${errMsg}`);
+            }
+          }
+        }
+      } else {
+        this.addLog("warn", "ROUTER", "Cloudflare AI binding not configured — no fallback available");
+      }
+
+      this.consecutiveQuietFails++;
+      this.addLog("error", "TURN", `All providers failed for ${ai.name} (consecutive failures: ${this.consecutiveQuietFails})`);
+      return null;
+    } finally {
+      await this.saveRouterMeta().catch(() => {});
+    }
   }
 
   /* --- HELPERS --- */
