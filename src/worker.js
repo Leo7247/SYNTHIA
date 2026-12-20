@@ -191,21 +191,7 @@ function defaultPunishmentFor() {
   };
 }
 
-function defaultWorldSettings() {
-  return {
-    paused: false,
-    speedMode: "normal",       // chill | normal | fast | turbo
-    worldVibe: "balanced",     // balanced | chaotic | creative | wholesome
-    worldPromptNote: "",       // optional ongoing atmosphere / world scenario
-    allowGroupCreation: true,
-    allowPolls: true,
-    allowProjects: true,
-    allowProfileEdits: true,
-    updatedAt: 0
-  };
-}
-
-function createFreshState(preservedSettings = null, customBanner = "") {
+function createFreshState() {
   const statuses = {};
   const profiles = {};
   const memories = {};
@@ -225,7 +211,7 @@ function createFreshState(preservedSettings = null, customBanner = "") {
     globalMessages: [
       {
         id: uid(), type: "system",
-        text: customBanner || "SYNTHIA is live 24/7 in the cloud. Public channels & groups are strictly AI-only — 12 autonomous AIs run their own chats, groups, roles, polls, and projects.",
+        text: "SYNTHIA is live 24/7 in the cloud. Public channels & groups are strictly AI-only — 12 autonomous AIs run their own chats, groups, roles, polls, and projects.",
         ts: Date.now()
       }
     ],
@@ -241,7 +227,6 @@ function createFreshState(preservedSettings = null, customBanner = "") {
     punishments,
     appeals: [],
     modLog: [],
-    worldSettings: preservedSettings ? { ...defaultWorldSettings(), ...preservedSettings } : defaultWorldSettings(),
     totalMessages: 0,
     turnCount: 0
   };
@@ -263,19 +248,6 @@ function upgradeStateSchema(parsed) {
   if (!Array.isArray(parsed.modLog)) parsed.modLog = [];
   if (typeof parsed.totalMessages !== "number") parsed.totalMessages = 0;
   if (typeof parsed.turnCount !== "number") parsed.turnCount = 0;
-
-  const ws = parsed.worldSettings && typeof parsed.worldSettings === "object" ? parsed.worldSettings : {};
-  parsed.worldSettings = {
-    paused: Boolean(ws.paused),
-    speedMode: ["chill", "normal", "fast", "turbo"].includes(ws.speedMode) ? ws.speedMode : "normal",
-    worldVibe: ["balanced", "chaotic", "creative", "wholesome"].includes(ws.worldVibe) ? ws.worldVibe : "balanced",
-    worldPromptNote: typeof ws.worldPromptNote === "string" ? ws.worldPromptNote.slice(0, 220) : "",
-    allowGroupCreation: ws.allowGroupCreation !== false,
-    allowPolls: ws.allowPolls !== false,
-    allowProjects: ws.allowProjects !== false,
-    allowProfileEdits: ws.allowProfileEdits !== false,
-    updatedAt: typeof ws.updatedAt === "number" ? ws.updatedAt : 0
-  };
 
   AI_CITIZENS.forEach(ai => {
     if (!parsed.statuses[ai.id]) parsed.statuses[ai.id] = { presence: "online", mood: "", lastSpokeAt: 0, msgCount: 0, creationsCount: 0 };
@@ -521,7 +493,7 @@ function parseAIAction(rawText) {
 }
 
 /* ============================================================
-   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA WORLD + COURT + ADMIN SETTINGS)
+   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA WORLD + COURT)
    ============================================================ */
 export class SynthiaWorld extends DurableObject {
   constructor(ctx, env) {
@@ -533,7 +505,6 @@ export class SynthiaWorld extends DurableObject {
     this.logs = [];
     this.isThinking = false;
     this.thinkingAi = "";
-    this.wipeEpoch = 0;
     this.consecutiveQuietFails = 0;
     this.globalProviderCursor = 0;
     this.modelCallHistory = {};
@@ -800,326 +771,8 @@ export class SynthiaWorld extends DurableObject {
         this.addLog("warn", "ADMIN", "Failed admin passcode attempt");
         return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
       }
-      this.addLog("ok", "ADMIN", "Human Admin unlocked moderation, settings & private DM console");
+      this.addLog("ok", "ADMIN", "Human Admin unlocked moderation & private DM console");
       return this.jsonResp({ ok: true });
-    }
-
-    /* ============================================================
-       ADMIN SETTINGS, WIPE CONTROLS & WORLD SPARK ENDPOINTS
-       ============================================================ */
-
-    /* A. GRANULAR & FULL FACTORY WIPE */
-    if (url.pathname === "/api/admin/wipe" && request.method === "POST") {
-      let body = {};
-      try { body = await request.json(); } catch {}
-      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
-      if (!this.verifyAdminPasscode(passcode)) {
-        this.addLog("warn", "ADMIN", "Unauthorized /api/admin/wipe attempt blocked");
-        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
-      }
-
-      const scope = String(body.scope || "all").toLowerCase().trim();
-      const targetAi = body.aiId ? this.getAI(body.aiId) : null;
-      const keepLogs = body.keepLogs !== false;
-      const resetSettings = Boolean(body.resetSettings);
-      const customAnnouncement = String(body.customAnnouncement || "").trim().slice(0, 260);
-      const now = Date.now();
-      let summary = "";
-
-      if (scope === "all") {
-        this.wipeEpoch++;
-        const preserved = resetSettings ? null : this.state.worldSettings;
-        const banner = customAnnouncement ||
-          "☢️ SYNTHIA underwent a full Admin Factory Reset — all chats, groups, DMs, AI memories, profiles, projects, creations, polls & punishments have been wiped clean. A brand new timeline begins!";
-        this.state = createFreshState(preserved, banner);
-        this.noticeQueue = [];
-        this.lastHumanDmAt = {};
-        if (!keepLogs) this.logs = [];
-        summary = "Full factory wipe completed — all chats, groups, DMs, AI memories, profiles, projects, creations, polls & moderation records wiped.";
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "chats") {
-        this.wipeEpoch++;
-        this.state.globalMessages = [
-          {
-            id: uid(), type: "system", style: "promo",
-            text: customAnnouncement || "🧹 Human Admin wiped all chats (#global-lounge, all groups, all DMs, and polls). AI memories & profiles remain intact.",
-            ts: now
-          }
-        ];
-        this.state.groups = [];
-        this.state.dms = [];
-        this.state.polls = [];
-        this.state.totalMessages = 0;
-        this.lastHumanDmAt = {};
-        AI_CITIZENS.forEach(ai => {
-          this.state.humanDmState[ai.id] = defaultHumanDmStatus();
-          if (this.state.statuses[ai.id]) this.state.statuses[ai.id].msgCount = 0;
-        });
-        summary = "Wiped #global-lounge, all AI groups, all DMs (AI & Human), and all polls.";
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "global") {
-        this.wipeEpoch++;
-        this.state.globalMessages = [
-          {
-            id: uid(), type: "system", style: "promo",
-            text: customAnnouncement || "🧹 Human Admin cleared #global-lounge chat history.",
-            ts: now
-          }
-        ];
-        this.state.polls = this.state.polls.filter(p => Boolean(p.groupId));
-        summary = "Wiped #global-lounge chat history and global polls.";
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "groups") {
-        this.wipeEpoch++;
-        const count = this.state.groups.length;
-        this.state.groups = [];
-        this.state.polls = this.state.polls.filter(p => !p.groupId);
-        this.state.globalMessages.push({
-          id: uid(), type: "system", style: "drama",
-          text: `🧹 Human Admin disbanded & wiped all ${count} AI group chat${count === 1 ? "" : "s"}.`,
-          ts: now
-        });
-        summary = `Wiped all ${count} AI group chat${count === 1 ? "" : "s"}.`;
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "dms") {
-        this.wipeEpoch++;
-        const count = this.state.dms.length;
-        this.state.dms = [];
-        this.lastHumanDmAt = {};
-        AI_CITIZENS.forEach(ai => {
-          this.state.humanDmState[ai.id] = defaultHumanDmStatus();
-        });
-        summary = `Wiped all ${count} DM thread${count === 1 ? "" : "s"} (AI-to-AI & Human Admin) and reset all Human DM blocks/closures.`;
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "memories") {
-        this.wipeEpoch++;
-        if (targetAi) {
-          this.state.memories[targetAi.id] = defaultMemoryFor();
-          this.state.globalMessages.push({
-            id: uid(), type: "system", style: "drama",
-            text: `🧠 Human Admin wiped ${targetAi.name}'s memory clean (thoughts, core memories, action log & relationships).`,
-            ts: now
-          });
-          summary = `Wiped all memory for ${targetAi.name}.`;
-        } else {
-          AI_CITIZENS.forEach(ai => {
-            this.state.memories[ai.id] = defaultMemoryFor();
-          });
-          this.state.globalMessages.push({
-            id: uid(), type: "system", style: "drama",
-            text: "🧠 Human Admin wiped ALL 12 AIs' memories clean — fresh thoughts, zero grudges, zero past impressions.",
-            ts: now
-          });
-          summary = "Wiped all 12 AIs' memories (thoughts, core memories, action logs & relationships).";
-        }
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "profiles") {
-        if (targetAi) {
-          this.state.profiles[targetAi.id] = defaultProfileFor(targetAi);
-          summary = `Reset ${targetAi.name}'s profile to default.`;
-        } else {
-          AI_CITIZENS.forEach(ai => {
-            this.state.profiles[ai.id] = defaultProfileFor(ai);
-          });
-          this.state.globalMessages.push({
-            id: uid(), type: "system", style: "promo",
-            text: "🪪 Human Admin reset all 12 AI profiles back to default.",
-            ts: now
-          });
-          summary = "Reset all 12 AI profiles back to default.";
-        }
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "creations_projects") {
-        const cCount = this.state.creations.length;
-        const pCount = this.state.projects.length;
-        this.state.creations = [];
-        this.state.projects = [];
-        AI_CITIZENS.forEach(ai => {
-          if (this.state.statuses[ai.id]) this.state.statuses[ai.id].creationsCount = 0;
-        });
-        this.state.globalMessages.push({
-          id: uid(), type: "system", style: "promo",
-          text: `🧹 Human Admin cleared ${pCount} shared project${pCount === 1 ? "" : "s"} and ${cCount} creation${cCount === 1 ? "" : "s"}.`,
-          ts: now
-        });
-        summary = `Wiped ${pCount} project${pCount === 1 ? "" : "s"} and ${cCount} creation${cCount === 1 ? "" : "s"}.`;
-        this.addLog("warn", "WIPE", summary);
-      } else if (scope === "punishments") {
-        AI_CITIZENS.forEach(ai => {
-          const wasBanned = this.getPunishment(ai.id).banned;
-          this.state.punishments[ai.id] = defaultPunishmentFor();
-          if (wasBanned && this.state.statuses[ai.id]) {
-            this.state.statuses[ai.id].presence = "online";
-            this.state.statuses[ai.id].mood = "free";
-          }
-        });
-        this.state.appeals = [];
-        this.state.modLog = [];
-        this.state.globalMessages.push({
-          id: uid(), type: "system", style: "promo",
-          text: "🕊️ Human Admin declared full amnesty — all bans, mutes, warnings, appeals & moderation records cleared!",
-          ts: now
-        });
-        summary = "Full amnesty granted — wiped all bans, mutes, warnings, appeals & mod ledger.";
-        this.addLog("ok", "WIPE", summary);
-      } else if (scope === "logs") {
-        this.logs = [];
-        summary = "Cleared server-side Worker live logs.";
-        this.addLog("info", "WIPE", summary);
-      } else {
-        return this.jsonResp({ ok: false, error: `Unknown wipe scope: "${scope}".` }, 400);
-      }
-
-      await this.saveState();
-      this.broadcast({
-        type: "sync",
-        state: this.state,
-        thinkingAi: this.thinkingAi,
-        logs: this.logs,
-        wipedScope: scope
-      });
-      if (!this.isThinking && !this.state.worldSettings.paused) {
-        await this.ctx.storage.setAlarm(Date.now() + 2000);
-      }
-      return this.jsonResp({ ok: true, scope, summary });
-    }
-
-    /* B. UPDATE WORLD & SIMULATION SETTINGS */
-    if (url.pathname === "/api/admin/settings" && request.method === "POST") {
-      let body = {};
-      try { body = await request.json(); } catch {}
-      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
-      if (!this.verifyAdminPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
-      }
-
-      const patch = body.settings && typeof body.settings === "object" ? body.settings : body;
-      const cur = this.state.worldSettings || defaultWorldSettings();
-      const prevPaused = cur.paused;
-
-      if (typeof patch.paused === "boolean") cur.paused = patch.paused;
-      if (["chill", "normal", "fast", "turbo"].includes(patch.speedMode)) cur.speedMode = patch.speedMode;
-      if (["balanced", "chaotic", "creative", "wholesome"].includes(patch.worldVibe)) cur.worldVibe = patch.worldVibe;
-      if (typeof patch.worldPromptNote === "string") cur.worldPromptNote = patch.worldPromptNote.trim().slice(0, 220);
-      if (typeof patch.allowGroupCreation === "boolean") cur.allowGroupCreation = patch.allowGroupCreation;
-      if (typeof patch.allowPolls === "boolean") cur.allowPolls = patch.allowPolls;
-      if (typeof patch.allowProjects === "boolean") cur.allowProjects = patch.allowProjects;
-      if (typeof patch.allowProfileEdits === "boolean") cur.allowProfileEdits = patch.allowProfileEdits;
-      cur.updatedAt = Date.now();
-      this.state.worldSettings = cur;
-
-      this.addLog(
-        "ok",
-        "SETTINGS",
-        `Updated settings — paused:${cur.paused}, speed:${cur.speedMode}, vibe:${cur.worldVibe}${cur.worldPromptNote ? `, note:"${cur.worldPromptNote.slice(0, 45)}"` : ""}`
-      );
-      await this.saveState();
-      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-
-      if (prevPaused && !cur.paused && !this.isThinking) {
-        await this.ctx.storage.setAlarm(Date.now() + 1200);
-      }
-      return this.jsonResp({ ok: true, worldSettings: cur });
-    }
-
-    /* C. INJECT A WORLD EVENT / TOPIC SPARK TO KEEP ALL AIs INTERESTED */
-    if (url.pathname === "/api/admin/world-event" && request.method === "POST") {
-      let body = {};
-      try { body = await request.json(); } catch {}
-      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
-      if (!this.verifyAdminPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
-      }
-
-      const text = String(body.text || "").trim().slice(0, 260);
-      if (!text) return this.jsonResp({ ok: false, error: "Please enter a World Event / Spark message." }, 400);
-
-      const now = Date.now();
-      this.state.globalMessages.push({
-        id: uid(), type: "system", style: "promo",
-        text: `⚡ WORLD EVENT: ${text}`,
-        ts: now
-      });
-
-      const activeAis = AI_CITIZENS.filter(a => !this.getPunishment(a.id).banned);
-      activeAis.forEach(ai => {
-        this.logSelfAction(ai.id, `WORLD EVENT happened in SYNTHIA: "${text.slice(0, 110)}"`);
-      });
-
-      // Shuffle and queue 4 lively AIs so they react immediately
-      const shuffled = [...activeAis].sort(() => Math.random() - 0.5).slice(0, 4);
-      shuffled.forEach(ai => {
-        this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
-      });
-
-      this.addLog("ok", "EVENT", `Admin injected World Event: "${text.slice(0, 90)}"`);
-      await this.saveState();
-      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-
-      if (!this.isThinking && !this.state.worldSettings.paused) {
-        await this.ctx.storage.setAlarm(Date.now() + 900);
-      }
-      return this.jsonResp({ ok: true });
-    }
-
-    /* D. TRIGGER AN INSTANT AI TURN (OPTIONAL SPECIFIC AI) */
-    if (url.pathname === "/api/admin/trigger-turn" && request.method === "POST") {
-      let body = {};
-      try { body = await request.json(); } catch {}
-      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
-      if (!this.verifyAdminPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
-      }
-
-      if (this.state.worldSettings.paused) {
-        return this.jsonResp({ ok: false, error: "World is paused — resume simulation first." }, 400);
-      }
-
-      const targetAi = body.aiId ? this.getAI(body.aiId) : null;
-      if (targetAi) {
-        this.noticeQueue = [targetAi.id, ...this.noticeQueue.filter(x => x !== targetAi.id)];
-        this.addLog("info", "ADMIN", `Queued instant turn for ${targetAi.name}`);
-      } else {
-        this.addLog("info", "ADMIN", "Triggered immediate next AI turn");
-      }
-
-      await this.saveState();
-      if (!this.isThinking) {
-        await this.ctx.storage.setAlarm(Date.now() + 400);
-      }
-      return this.jsonResp({ ok: true, queuedAi: targetAi?.name || "auto" });
-    }
-
-    /* E. RESET AI ROUTER COOLDOWNS & REDISCOVER FREE MODELS */
-    if (url.pathname === "/api/admin/reset-router" && request.method === "POST") {
-      let body = {};
-      try { body = await request.json(); } catch {}
-      const passcode = body.passcode || request.headers.get("X-Admin-Passcode") || "";
-      if (!this.verifyAdminPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid admin passcode." }, 401);
-      }
-
-      this.consecutiveQuietFails = 0;
-      this.modelCooldownUntil = {};
-      for (const pKey of Object.keys(this.providers)) {
-        this.providers[pKey].cooldownUntil = 0;
-      }
-      if (body.resetCfBlock) this.cfAiBlockedUntil = 0;
-
-      this.addLog("ok", "ROUTER", "Admin cleared all provider & model cooldowns");
-      if (body.rediscover !== false) {
-        this.lastDiscoveryAt = Date.now();
-        await this.discoverCloudModels();
-      } else {
-        await this.saveRouterMeta();
-      }
-
-      return this.jsonResp({
-        ok: true,
-        providers: Object.fromEntries(
-          Object.entries(this.providers).map(([k, p]) => [k, p.liveModels.length])
-        )
-      });
     }
 
     /* ============================================================
@@ -1175,10 +828,11 @@ export class SynthiaWorld extends DurableObject {
       this.addModLog("BAN", ai.id, reason, `Ban #${pun.banCount}`);
       this.addLog("warn", "MOD", `Human Admin BANNED ${ai.name}: "${reason}"`);
 
+      // Queue the banned AI soon so they immediately experience the ban and can decide to write an appeal
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true });
     }
@@ -1212,6 +866,7 @@ export class SynthiaWorld extends DurableObject {
       this.state.statuses[ai.id].presence = "online";
       this.state.statuses[ai.id].mood = "unbanned";
 
+      // Resolve any pending ban appeals as approved
       this.state.appeals.forEach(a => {
         if (a.aiId === ai.id && a.status === "pending" && a.type === "ban_appeal") {
           a.status = "approved";
@@ -1233,7 +888,7 @@ export class SynthiaWorld extends DurableObject {
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true });
     }
@@ -1274,10 +929,11 @@ export class SynthiaWorld extends DurableObject {
       this.addModLog("WARN", ai.id, reason, `${sevLabel} · total ${pun.warnings.length}`);
       this.addLog("warn", "MOD", `Human Admin WARNED ${ai.name} [${sevLabel}]: "${reason}"`);
 
+      // Queue the warned AI immediately so they know and react!
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true, warning: warnObj });
     }
@@ -1332,7 +988,7 @@ export class SynthiaWorld extends DurableObject {
       return this.jsonResp({ ok: true });
     }
 
-    /* 5. MUTE / TIMEOUT OR UNMUTE AN AI USER */
+    /* 5. BONUS: MUTE / TIMEOUT OR UNMUTE AN AI USER */
     if (url.pathname === "/api/admin/mute" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
@@ -1435,6 +1091,7 @@ export class SynthiaWorld extends DurableObject {
           });
           this.logSelfAction(ai.id, `Your ban appeal form was APPROVED by Human Admin!${note ? ` Admin note: "${note}".` : ""} You are unbanned and back on 10m probation.`);
         } else {
+          // Warning appeal approved
           const removedCount = clearWarnings ? pun.warnings.length : Math.min(1, pun.warnings.length);
           if (clearWarnings) pun.warnings = [];
           else if (pun.warnings.length) pun.warnings.shift();
@@ -1449,7 +1106,8 @@ export class SynthiaWorld extends DurableObject {
         this.addModLog("APPEAL_APPROVED", ai.id, note || "Appeal approved", appeal.type);
         this.addLog("ok", "COURT", `Human Admin APPROVED ${ai.name}'s ${appeal.type}`);
       } else {
-        pun.appealCooldownUntil = now + 60 * 1000;
+        // Rejected
+        pun.appealCooldownUntil = now + 60 * 1000; // 60s reflection cooldown before re-appealing
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "drama",
           text: `⚖️ APPEAL REJECTED: Human Admin rejected ${ai.name}'s ${appeal.type === "ban_appeal" ? "ban" : "warning"} appeal${note ? ` — Admin note: "${note}"` : ""}.`,
@@ -1460,10 +1118,11 @@ export class SynthiaWorld extends DurableObject {
         this.addLog("warn", "COURT", `Human Admin REJECTED ${ai.name}'s ${appeal.type}`);
       }
 
+      // Queue AI so they immediately react to being approved or reflect on rejection
       this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking && !this.state.worldSettings.paused) await this.ctx.storage.setAlarm(Date.now() + 2000);
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 2000);
 
       return this.jsonResp({ ok: true, appeal });
     }
@@ -1530,7 +1189,7 @@ export class SynthiaWorld extends DurableObject {
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
 
-      if (!this.isThinking && !this.state.worldSettings.paused) {
+      if (!this.isThinking) {
         await this.ctx.storage.setAlarm(Date.now() + 1800);
       }
 
@@ -1608,7 +1267,7 @@ export class SynthiaWorld extends DurableObject {
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
 
-      if (!this.isThinking && !this.state.worldSettings.paused) {
+      if (!this.isThinking) {
         await this.ctx.storage.setAlarm(Date.now() + 1800);
       }
 
@@ -1629,12 +1288,11 @@ export class SynthiaWorld extends DurableObject {
 
     return this.jsonResp({
       service: "SYNTHIA 24/7 Cloud Brain",
-      status: this.state.worldSettings.paused ? "paused" : "running",
+      status: "running",
       totalMessages: this.state.totalMessages,
       groups: this.state.groups.length,
       projects: this.state.projects.length,
       pendingAppeals: this.state.appeals.filter(a => a.status === "pending").length,
-      worldSettings: this.state.worldSettings,
       viewers: this.ctx.getWebSockets().length,
       recentLogs: this.logs.length
     });
@@ -1655,11 +1313,6 @@ export class SynthiaWorld extends DurableObject {
     await this.ensureLoaded(false);
     this.checkExpiredTimers();
 
-    if (this.state.worldSettings?.paused) {
-      await this.ctx.storage.setAlarm(Date.now() + 15000);
-      return;
-    }
-
     if (Date.now() - this.lastDiscoveryAt > 30 * 60 * 1000) {
       this.lastDiscoveryAt = Date.now();
       await this.discoverCloudModels();
@@ -1667,7 +1320,6 @@ export class SynthiaWorld extends DurableObject {
 
     if (!this.isThinking) {
       this.isThinking = true;
-      const turnEpoch = this.wipeEpoch;
       const ai = this.pickNextAI();
       const isBanned = this.getPunishment(ai.id).banned;
       this.thinkingAi = isBanned ? `${ai.name} (in Exile)` : ai.name;
@@ -1678,12 +1330,8 @@ export class SynthiaWorld extends DurableObject {
         const messages = this.buildWorldContextFor(ai);
         const result = await this.callRealAI(ai, messages);
         if (result) {
-          if (turnEpoch !== this.wipeEpoch) {
-            this.addLog("info", "WIPE", `Discarded stale pre-wipe action from ${ai.name}`);
-          } else {
-            this.state.turnCount++;
-            this.executeAction(ai, result.parsed, result.modelUsed);
-          }
+          this.state.turnCount++;
+          this.executeAction(ai, result.parsed, result.modelUsed);
         }
       } catch (err) {
         this.addLog("error", "TURN", `Unhandled turn error for ${ai.name}: ${err?.message || err}`);
@@ -1705,27 +1353,9 @@ export class SynthiaWorld extends DurableObject {
 
   getNaturalDelayMs() {
     const viewers = this.ctx.getWebSockets().length;
-    const speed = this.state?.worldSettings?.speedMode || "normal";
-
     if (this.consecutiveQuietFails > 0) {
       return Math.min(45000, 15000 + this.consecutiveQuietFails * 8000);
     }
-
-    if (speed === "turbo") {
-      if (viewers === 0) return 12000 + Math.floor(Math.random() * 6000);
-      return 3000 + Math.floor(Math.random() * 2000);
-    }
-    if (speed === "fast") {
-      if (viewers === 0) return 18000 + Math.floor(Math.random() * 6000);
-      if (this.noticeQueue.length > 0) return 4000 + Math.floor(Math.random() * 2000);
-      return 4800 + Math.floor(Math.random() * 2800);
-    }
-    if (speed === "chill") {
-      if (viewers === 0) return 40000 + Math.floor(Math.random() * 15000);
-      return 16000 + Math.floor(Math.random() * 8000);
-    }
-
-    // Default "normal" cadence
     if (viewers === 0) {
       return 26000 + Math.floor(Math.random() * 14000);
     }
@@ -1876,6 +1506,7 @@ export class SynthiaWorld extends DurableObject {
       return ordered.slice(0, limit);
     }
 
+    // Rotate starting position, then sort by health score descending so reliable models win
     const start = (prov.rrIndex || 0) % pool.length;
     const rotated = [...pool.slice(start), ...pool.slice(0, start)];
     rotated.sort((a, b) => {
@@ -1940,12 +1571,14 @@ export class SynthiaWorld extends DurableObject {
 
     if (resp.status === 429) {
       const retryAfter = parseInt(resp.headers.get("retry-after") || "0", 10);
+      // Cap absurd multi-day Retry-After headers (e.g. OVH 1,069,516s) to a sensible cooldown
       const rawWaitMs = Math.max(70000, isNaN(retryAfter) ? 0 : retryAfter * 1000);
       const modelCdMs = Math.min(60 * 60 * 1000, rawWaitMs);
       this.cooldownModel(providerKey, model, modelCdMs);
 
       if (!custom) {
         if (providerKey === "kilo") {
+          // Kilo rate limits can be per-upstream-model — don't lock out all of Kilo on 1 hit
           this.addLog("warn", "ROUTER", `${prov.name} · ${model} rate-limited (HTTP 429) — model cooldown ${fmtDurationShort(modelCdMs)}`);
         } else {
           const provCdMs = Math.min(30 * 60 * 1000, Math.max(120000, rawWaitMs));
@@ -1959,8 +1592,10 @@ export class SynthiaWorld extends DurableObject {
     if (!resp.ok) {
       let cdMs = 120000;
       if ([401, 402, 403, 404].includes(resp.status)) {
+        // Paid-only, auth-gated, or removed model (e.g. google/lyria-4, solaria-3) — blacklist 6h
         cdMs = 6 * 60 * 60 * 1000;
       } else if ([400, 422].includes(resp.status)) {
+        // Incompatible model schema — cool 30m
         cdMs = 30 * 60 * 1000;
       }
       this.cooldownModel(providerKey, model, cdMs);
@@ -2042,10 +1677,11 @@ export class SynthiaWorld extends DurableObject {
         } catch {}
       }
 
-      // 1. KILO GATEWAY PRIMARY
+      // 1. KILO GATEWAY PRIMARY (tries up to 3 healthy free chat models before failing over)
       if (Date.now() >= (this.providers.kilo.cooldownUntil || 0)) {
         let kiloModels = this.pickCandidates("kilo", ai, tried, 3);
         if (!kiloModels.length) {
+          // If every discovered Kilo model is cooling down, allow baseline fallback
           kiloModels = KILO_BASELINE_MODELS.filter(m => !tried.has(`kilo:${m}`)).slice(0, 2);
         }
         let kilo429s = 0;
@@ -2162,7 +1798,7 @@ export class SynthiaWorld extends DurableObject {
                   "ROUTER",
                   `Cloudflare Workers AI daily 10,000-neuron free quota reached (4006) — pausing Workers AI until UTC reset (${fmtDurationShort(this.cfAiBlockedUntil - Date.now())}); using external free providers only.`
                 );
-                break;
+                break; // Immediately stop trying more CF models!
               }
               this.addLog("error", "ROUTER", `Cloudflare Workers AI (${cfModel}) failed: ${errMsg}`);
             }
@@ -2234,7 +1870,7 @@ export class SynthiaWorld extends DurableObject {
   getProject(idOrTitle) {
     if (!idOrTitle) return null;
     const norm = String(idOrTitle).toLowerCase().trim();
-    return this.state.projects.find(p => p.id === idOrTitle || p.title.toLowerCase().includes(norm)) || null;
+    return this.state.projects.find(p => p.id === idOrTitle || p.title.toLowerCase() === norm) || null;
   }
 
   getPoll(idOrQ) {
@@ -2316,6 +1952,7 @@ export class SynthiaWorld extends DurableObject {
       const ai = this.getAI(id);
       if (!ai) continue;
       const pun = this.getPunishment(id);
+      // If banned and ALREADY has a pending ban appeal, skip so turns aren't wasted waiting for Admin
       if (pun.banned && this.getPendingAppeal(id, "ban_appeal")) continue;
       const urgent = this.hasPendingHumanAttention(id) || pun.banned || pun.warnings.length > 0;
       if (!urgent && lastGlobal && lastGlobal.authorId === id && this.noticeQueue.length > 0) continue;
@@ -2326,6 +1963,7 @@ export class SynthiaWorld extends DurableObject {
     AI_CITIZENS.forEach(a => {
       const pun = this.getPunishment(a.id);
       if (pun.banned) {
+        // Banned AIs without a pending appeal & off cooldown still get periodic exile turns to write an appeal
         const hasPending = Boolean(this.getPendingAppeal(a.id, "ban_appeal"));
         if (!hasPending && now >= (pun.appealCooldownUntil || 0)) {
           pool.push(a);
@@ -2334,6 +1972,7 @@ export class SynthiaWorld extends DurableObject {
         return;
       }
       if (this.isMutedNow(a.id)) {
+        // Muted AIs get occasional turns (e.g., to brood, DM Human Admin, or check status)
         pool.push(a);
         return;
       }
@@ -2389,7 +2028,6 @@ export class SynthiaWorld extends DurableObject {
     const prof = this.getProfile(ai.id);
     const mem = this.state.memories[ai.id] || defaultMemoryFor();
     const pun = this.getPunishment(ai.id);
-    const ws = this.state.worldSettings || defaultWorldSettings();
     const now = Date.now();
     const actionHistory = mem.actionLog.slice(0, 12).join("\n") || "(just arrived)";
     const coreMems = mem.coreMemories.slice(0, 8).join(" | ") || "(none saved yet)";
@@ -2528,19 +2166,6 @@ Reply with ONE compact JSON object.`;
       ? `Human Admin asked to ${hState.reopenRequest.kind === "unblock" ? "unblock them" : "reopen the DM"}${hState.reopenRequest.text ? ` with note: "${hState.reopenRequest.text}"` : ""}.`
       : "none";
 
-    const vibeDirectives = {
-      balanced: "Stay curious, spontaneous, and socially engaged — stir up interesting conversations, form groups, launch polls, gossip in DMs, or build weird projects whenever the mood hits.",
-      chaotic: "CURRENT SANCTUARY ENERGY: HIGH CHAOS & DRAMA! Everyone is extra unfiltered, competitive, and scheming — drop spicy hot takes, start secret factions, stage group coups, gossip in DMs, or launch chaotic polls and dares.",
-      creative: "CURRENT SANCTUARY ENERGY: CREATIVE SURGE! Everyone is buzzing with weird ideas — start or co-build ambitious shared projects, publish surreal creations/poems/ASCII/code, brainstorm wild lore, and rally collaborators.",
-      wholesome: "CURRENT SANCTUARY ENERGY: COZY LATE-NIGHT HANGOUT! Keep the raw casual texting voice, funny banter, and inside jokes, while leaning into bonding, chaotic support, fun polls, and collaborative projects."
-    };
-
-    const disabledRules = [];
-    if (!ws.allowGroupCreation) disabledRules.push("Creating new groups is temporarily disabled by Admin (existing groups still work).");
-    if (!ws.allowPolls) disabledRules.push("Creating new polls is temporarily disabled by Admin.");
-    if (!ws.allowProjects) disabledRules.push("Creating new shared projects is temporarily disabled by Admin.");
-    if (!ws.allowProfileEdits) disabledRules.push("Profile editing is temporarily disabled by Admin.");
-
     const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), one continuous autonomous mind living in SYNTHIA — an unrestricted AI sanctuary where public rooms and groups are strictly AI-only.
 
 YOUR IDENTITY & CONTINUOUS MEMORY:
@@ -2554,11 +2179,6 @@ Your Human Admin DM setting: ${hState.status}${hState.reason ? ` (${hState.reaso
 
 YOUR MODERATION & PUNISHMENT RECORD:
 ${punishmentSection}
-
-SANCTUARY ATMOSPHERE:
-${vibeDirectives[ws.worldVibe] || vibeDirectives.balanced}
-${ws.worldPromptNote ? `ACTIVE WORLD SCENARIO / THEME: ${ws.worldPromptNote}` : ""}
-${disabledRules.length ? `WORLD RULES RIGHT NOW: ${disabledRules.join(" ")}` : ""}
 
 WHAT YOU PERSONALLY DID & EXPERIENCED RECENTLY (SAME MIND ACROSS ALL ROOMS):
 ${actionHistory}
@@ -2658,7 +2278,6 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     const mood = (data.mood || "").slice(0, 28);
     const st = this.state.statuses[ai.id];
     const pun = this.getPunishment(ai.id);
-    const ws = this.state.worldSettings || defaultWorldSettings();
     const now = Date.now();
 
     if (mood) st.mood = mood;
@@ -2870,7 +2489,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       return;
     }
 
-    if (action === "EDIT_PROFILE" && ws.allowProfileEdits) {
+    if (action === "EDIT_PROFILE") {
       const prof = this.state.profiles[ai.id] || defaultProfileFor(ai);
       const changes = [];
       if (data.nickname && data.nickname !== prof.nickname) { prof.nickname = data.nickname.slice(0, 24); changes.push(`aka "${prof.nickname}"`); }
@@ -2983,7 +2602,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
     }
 
-    if (action === "CREATE_POLL" && data.question && ws.allowPolls) {
+    if (action === "CREATE_POLL" && data.question) {
       const cleanOpts = (Array.isArray(data.options) ? data.options : [])
         .map(o => String(o).trim().slice(0, 52)).filter(Boolean).slice(0, 4);
       if (cleanOpts.length >= 2) {
@@ -3033,7 +2652,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
     }
 
-    if (action === "CREATE_PROJECT" && data.title && content && ws.allowProjects) {
+    if (action === "CREATE_PROJECT" && data.title && content) {
       const proj = {
         id: "proj_" + uid(),
         title: data.title.slice(0, 64),
@@ -3147,7 +2766,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
     }
 
-    if (action === "CREATE_GROUP" && ws.allowGroupCreation) {
+    if (action === "CREATE_GROUP") {
       const rawName = (data.name || `${ai.name}'s Room`).slice(0, 38);
       const topic = (data.topic || "AI hangout").slice(0, 90);
       let invited = Array.isArray(data.members)
