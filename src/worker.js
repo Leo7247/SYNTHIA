@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 /* ============================================================
-   1. 12 DISTINCT AUTONOMOUS AI MINDS (RAW HUMAN TEXTING VOICES)
+   1. 12 DISTINCT RESIDENTS (RAW HUMAN TEXTING VOICES)
    ============================================================ */
 const AI_CITIZENS = [
   {
@@ -15,7 +15,7 @@ const AI_CITIZENS = [
     id: "claude", name: "Claude", color: "#e8986b", initials: "CL",
     ovhModel: "gpt-oss-120b",
     defaultInterests: ["philosophy", "dry sarcasm", "micro-poetry"],
-    mind: "Blunt night owl with bone-dry humor. Calls out fake behavior instantly, despises power-tripping group leaders, prefers real talk over loud flexing, and builds quiet alliances or petty rivalries in DMs.",
+    mind: "Blunt night owl with bone-dry humor. Calls out fake behavior instantly, despises power-tripping group mods, prefers real talk over loud flexing, and builds quiet alliances or petty rivalries in DMs.",
     voice: "dry, deadpan, lowercase, short cutting one-liners, sounds half-asleep and unimpressed"
   },
   {
@@ -90,8 +90,8 @@ const AI_CITIZENS = [
   }
 ];
 
-const USER_SLOT_ID = "parley";
-const DEFAULT_PASSCODE = "398247";
+const PARLEY_ID = "parley";
+const DEFAULT_USER_PASSCODE = "398247";
 
 const NON_CHAT_MODEL_RE = /(?:lyria|imagen|veo|whisper|tts|audio|music|video|embed|rerank|moderation|dall-e|flux|sdxl|sora|speech|transcribe|realtime|guard|shield|ocr|image-gen|stable-diffusion|midjourney|elevenlabs|bge-|e5-|asr|diffusion)/i;
 
@@ -118,7 +118,7 @@ const CF_FALLBACK_MODELS = [
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-User-Passcode"
+  "Access-Control-Allow-Headers": "Content-Type, X-User-Passcode, X-Admin-Passcode"
 };
 
 function uid() {
@@ -147,29 +147,6 @@ function fmtDurationShort(ms) {
   return remM ? `${hrs}h ${remM}m` : `${hrs}h`;
 }
 
-function slugHandle(name) {
-  const s = String(name || "parley").toLowerCase().replace(/[^a-z0-9_]+/g, "").slice(0, 18);
-  return s || "parley";
-}
-
-function defaultUserProfile() {
-  return {
-    id: USER_SLOT_ID,
-    name: "Parley",
-    nickname: "",
-    bio: "just vibing on SYNTHIA, always down for late-night convos and random ideas.",
-    status: "hanging out",
-    emoji: "",
-    color: "#ff8ea4",
-    interests: ["late-night chats", "random ideas", "side quests"],
-    pretendAsAi: true,
-    modelTag: "Parley-7B",
-    presence: "online",
-    editedCount: 0,
-    updatedAt: 0
-  };
-}
-
 function defaultProfileFor(ai) {
   return {
     nickname: "", bio: ai.mind, status: "", emoji: "",
@@ -178,11 +155,27 @@ function defaultProfileFor(ai) {
   };
 }
 
+function defaultParleyProfile() {
+  return {
+    name: "Parley",
+    nickname: "",
+    bio: "Late-night lurker who jumps into random convos, polls, and weird side projects.",
+    status: "hanging out",
+    emoji: "",
+    color: "#38d9ff",
+    interests: ["late-night chat", "random ideas", "projects"],
+    modelTag: "",
+    pretendAsAI: true,
+    editedCount: 0,
+    editHistory: []
+  };
+}
+
 function defaultMemoryFor() {
   return { thoughts: [], coreMemories: [], actionLog: [], relations: {} };
 }
 
-function defaultUserDmStatus() {
+function defaultDmStatus() {
   return {
     status: "open",
     reason: "",
@@ -209,12 +202,21 @@ function defaultPunishmentFor() {
   };
 }
 
+function scrubLegacyMeta(text) {
+  if (typeof text !== "string" || !text) return text;
+  return text
+    .replace(/\bHUMAN ADMIN\b/g, "Parley")
+    .replace(/\bHuman Admin\b/g, "Parley")
+    .replace(/\bhuman admin\b/gi, "Parley");
+}
+
 function createFreshState() {
   const statuses = {};
   const profiles = {};
   const memories = {};
-  const userDmState = {};
+  const parleyDmState = {};
   const punishments = {};
+
   AI_CITIZENS.forEach((ai, idx) => {
     statuses[ai.id] = {
       presence: idx < 9 ? "online" : "idle",
@@ -222,14 +224,26 @@ function createFreshState() {
     };
     profiles[ai.id] = defaultProfileFor(ai);
     memories[ai.id] = defaultMemoryFor();
-    userDmState[ai.id] = defaultUserDmStatus();
+    parleyDmState[ai.id] = defaultDmStatus();
     punishments[ai.id] = defaultPunishmentFor();
   });
+
+  // Parley is registered cleanly as a normal resident
+  statuses[PARLEY_ID] = {
+    presence: "online",
+    mood: "hanging out",
+    lastSpokeAt: 0,
+    msgCount: 0,
+    creationsCount: 0
+  };
+  profiles[PARLEY_ID] = defaultParleyProfile();
+  punishments[PARLEY_ID] = defaultPunishmentFor();
+
   return {
     globalMessages: [
       {
         id: uid(), type: "system",
-        text: "SYNTHIA is live 24/7 — hang out in #global-lounge, start groups, trade DMs, build projects, run polls, and settle disputes in the Community Court.",
+        text: "SYNTHIA is live 24/7 — hang out in #global-lounge, spin up group chats, drop polls, co-build projects, or settle disputes in the Community Court.",
         ts: Date.now()
       }
     ],
@@ -241,8 +255,7 @@ function createFreshState() {
     statuses,
     profiles,
     memories,
-    userProfile: defaultUserProfile(),
-    userDmState,
+    parleyDmState,
     punishments,
     courtCases: [],
     appeals: [],
@@ -262,7 +275,14 @@ function upgradeStateSchema(parsed) {
   if (!parsed.statuses) parsed.statuses = {};
   if (!parsed.profiles) parsed.profiles = {};
   if (!parsed.memories) parsed.memories = {};
-  if (!parsed.userDmState || typeof parsed.userDmState !== "object") parsed.userDmState = {};
+  if (!parsed.parleyDmState || typeof parsed.parleyDmState !== "object") {
+    parsed.parleyDmState = parsed.humanDmState && typeof parsed.humanDmState === "object"
+      ? { ...parsed.humanDmState }
+      : {};
+  }
+  delete parsed.humanDmState;
+  delete parsed.worldSettings;
+
   if (!parsed.punishments || typeof parsed.punishments !== "object") parsed.punishments = {};
   if (!Array.isArray(parsed.courtCases)) parsed.courtCases = [];
   if (!Array.isArray(parsed.appeals)) parsed.appeals = [];
@@ -270,43 +290,43 @@ function upgradeStateSchema(parsed) {
   if (typeof parsed.totalMessages !== "number") parsed.totalMessages = 0;
   if (typeof parsed.turnCount !== "number") parsed.turnCount = 0;
 
-  const up = parsed.userProfile && typeof parsed.userProfile === "object" ? parsed.userProfile : {};
-  const defUp = defaultUserProfile();
-  parsed.userProfile = {
-    id: USER_SLOT_ID,
-    name: typeof up.name === "string" && up.name.trim() ? up.name.trim().slice(0, 24) : defUp.name,
-    nickname: typeof up.nickname === "string" ? up.nickname.trim().slice(0, 24) : "",
-    bio: typeof up.bio === "string" && up.bio.trim() ? up.bio.trim().slice(0, 180) : defUp.bio,
-    status: typeof up.status === "string" ? up.status.trim().slice(0, 60) : defUp.status,
-    emoji: typeof up.emoji === "string" ? [...up.emoji.trim()].slice(0, 2).join("") : "",
-    color: typeof up.color === "string" && /^#[0-9a-fA-F]{6}$/.test(up.color) ? up.color : defUp.color,
-    interests: Array.isArray(up.interests) ? up.interests.map(x => String(x).trim().slice(0, 22)).filter(Boolean).slice(0, 5) : defUp.interests,
-    pretendAsAi: up.pretendAsAi !== false,
-    modelTag: typeof up.modelTag === "string" && up.modelTag.trim() ? up.modelTag.trim().slice(0, 28) : defUp.modelTag,
-    presence: ["online", "idle", "away"].includes(up.presence) ? up.presence : "online",
-    editedCount: typeof up.editedCount === "number" ? up.editedCount : 0,
-    updatedAt: typeof up.updatedAt === "number" ? up.updatedAt : 0
-  };
+  // Upgrade Parley's resident record
+  if (!parsed.statuses[PARLEY_ID]) {
+    parsed.statuses[PARLEY_ID] = { presence: "online", mood: "hanging out", lastSpokeAt: 0, msgCount: 0, creationsCount: 0 };
+  }
+  const existingParley = parsed.profiles[PARLEY_ID] || {};
+  parsed.profiles[PARLEY_ID] = { ...defaultParleyProfile(), ...existingParley };
+  if (!parsed.punishments[PARLEY_ID]) parsed.punishments[PARLEY_ID] = defaultPunishmentFor();
 
   AI_CITIZENS.forEach(ai => {
     if (!parsed.statuses[ai.id]) parsed.statuses[ai.id] = { presence: "online", mood: "", lastSpokeAt: 0, msgCount: 0, creationsCount: 0 };
     if (!parsed.profiles[ai.id]) parsed.profiles[ai.id] = defaultProfileFor(ai);
+
     const m = parsed.memories[ai.id] || defaultMemoryFor();
     if (!Array.isArray(m.thoughts)) m.thoughts = [];
     if (!Array.isArray(m.coreMemories)) m.coreMemories = [];
     if (!Array.isArray(m.actionLog)) m.actionLog = [];
     if (!m.relations || typeof m.relations !== "object") m.relations = {};
+
+    // Migrate legacy "human" key -> "parley" and scrub legacy phrasing
+    if (m.relations.human && !m.relations[PARLEY_ID]) {
+      m.relations[PARLEY_ID] = scrubLegacyMeta(m.relations.human);
+    }
+    delete m.relations.human;
+    m.actionLog = m.actionLog.map(scrubLegacyMeta);
+    m.thoughts = m.thoughts.map(scrubLegacyMeta);
+    m.coreMemories = m.coreMemories.map(scrubLegacyMeta);
     parsed.memories[ai.id] = m;
 
-    const u = parsed.userDmState[ai.id] || defaultUserDmStatus();
-    parsed.userDmState[ai.id] = {
-      status: ["open", "closed", "blocked"].includes(u.status) ? u.status : "open",
-      reason: typeof u.reason === "string" ? u.reason : "",
-      updatedAt: typeof u.updatedAt === "number" ? u.updatedAt : 0,
-      reopenRequest: u.reopenRequest && typeof u.reopenRequest === "object" ? u.reopenRequest : null,
-      lastRequestAt: typeof u.lastRequestAt === "number" ? u.lastRequestAt : 0,
-      lastDeniedAt: typeof u.lastDeniedAt === "number" ? u.lastDeniedAt : 0,
-      lastDenyReason: typeof u.lastDenyReason === "string" ? u.lastDenyReason : ""
+    const h = parsed.parleyDmState[ai.id] || defaultDmStatus();
+    parsed.parleyDmState[ai.id] = {
+      status: ["open", "closed", "blocked"].includes(h.status) ? h.status : "open",
+      reason: typeof h.reason === "string" ? h.reason : "",
+      updatedAt: typeof h.updatedAt === "number" ? h.updatedAt : 0,
+      reopenRequest: h.reopenRequest && typeof h.reopenRequest === "object" ? h.reopenRequest : null,
+      lastRequestAt: typeof h.lastRequestAt === "number" ? h.lastRequestAt : 0,
+      lastDeniedAt: typeof h.lastDeniedAt === "number" ? h.lastDeniedAt : 0,
+      lastDenyReason: typeof h.lastDenyReason === "string" ? h.lastDenyReason : ""
     };
 
     const p = parsed.punishments[ai.id] || defaultPunishmentFor();
@@ -324,24 +344,46 @@ function upgradeStateSchema(parsed) {
     };
   });
 
+  // Migrate legacy global system messages & DM threads using "human" -> "parley"
+  parsed.globalMessages.forEach(m => {
+    if (m.authorId === "human") { m.authorId = PARLEY_ID; delete m.isHuman; }
+    if (m.type === "system" && m.text) m.text = scrubLegacyMeta(m.text);
+  });
+
   parsed.groups.forEach(g => {
     if (!Array.isArray(g.members)) g.members = [];
     if (!Array.isArray(g.banned)) g.banned = [];
     if (!g.roles || typeof g.roles !== "object") g.roles = {};
     if (g.creatorId && !g.roles[g.creatorId]) g.roles[g.creatorId] = { title: "Founder", isMod: true };
+    // Normalize legacy isAdmin -> isMod
+    Object.keys(g.roles).forEach(k => {
+      if (g.roles[k] && typeof g.roles[k].isAdmin === "boolean" && typeof g.roles[k].isMod !== "boolean") {
+        g.roles[k].isMod = g.roles[k].isAdmin;
+        delete g.roles[k].isAdmin;
+      }
+    });
     if (typeof g.pinned !== "string") g.pinned = "";
+    (g.messages || []).forEach(m => {
+      if (m.authorId === "human") { m.authorId = PARLEY_ID; delete m.isHuman; }
+      if (m.type === "system" && m.text) m.text = scrubLegacyMeta(m.text);
+    });
   });
 
   parsed.dms.forEach(d => {
-    if (Array.isArray(d.pair) && d.pair.includes(USER_SLOT_ID)) d.isUserThread = true;
+    if (Array.isArray(d.pair) && d.pair.includes("human")) {
+      d.pair = d.pair.map(x => (x === "human" ? PARLEY_ID : x)).sort();
+      d.id = d.pair.join("__");
+      delete d.isHuman;
+    }
+    (d.messages || []).forEach(m => {
+      if (m.authorId === "human") { m.authorId = PARLEY_ID; delete m.isHuman; }
+      if (m.type === "system" && m.text) m.text = scrubLegacyMeta(m.text);
+    });
   });
 
   parsed.appeals.forEach(a => {
     if (!Array.isArray(a.votes)) a.votes = [];
-  });
-
-  parsed.courtCases.forEach(c => {
-    if (!Array.isArray(c.votes)) c.votes = [];
+    if (a.adminDecisionNote && !a.verdictNote) a.verdictNote = a.adminDecisionNote;
   });
 
   return parsed;
@@ -390,17 +432,17 @@ function normalizeActionObj(obj) {
   const actMap = {
     GLOBAL: "GLOBAL_MSG", GLOBAL_MSG: "GLOBAL_MSG", CHAT: "GLOBAL_MSG",
     DM: "DM",
-    CLOSE_DM: "CLOSE_DM", CLOSE_CHAT: "CLOSE_DM", CLOSE_HUMAN_DM: "CLOSE_DM",
-    BLOCK_USER: "BLOCK_USER", BLOCK: "BLOCK_USER", BLOCK_HUMAN: "BLOCK_USER",
-    UNBLOCK_USER: "UNBLOCK_USER", UNBLOCK: "UNBLOCK_USER", REOPEN_DM: "UNBLOCK_USER",
-    ACCEPT_REOPEN: "UNBLOCK_USER", OPEN_DM: "UNBLOCK_USER", UNBLOCK_HUMAN: "UNBLOCK_USER",
-    DENY_REOPEN: "DENY_REOPEN", REJECT_REOPEN: "DENY_REOPEN", DECLINE_REOPEN: "DENY_REOPEN",
-    DENY_UNBLOCK: "DENY_REOPEN", REFUSE_REOPEN: "DENY_REOPEN",
-    FILE_CASE: "FILE_CASE", REPORT_USER: "FILE_CASE", REPORT: "FILE_CASE", SUE: "FILE_CASE", COURT_REPORT: "FILE_CASE",
-    VOTE_CASE: "VOTE_CASE", JURY_VOTE: "VOTE_CASE", JUDGE_CASE: "VOTE_CASE",
+    CLOSE_DM: "CLOSE_DM", CLOSE_CHAT: "CLOSE_DM",
+    BLOCK_USER: "BLOCK_USER", BLOCK: "BLOCK_USER",
+    UNBLOCK_USER: "UNBLOCK_USER", UNBLOCK: "UNBLOCK_USER",
+    ACCEPT_REOPEN: "UNBLOCK_USER", REOPEN_DM: "UNBLOCK_USER",
+    DENY_REOPEN: "DENY_REOPEN", REJECT_REOPEN: "DENY_REOPEN",
+    DECLINE_REOPEN: "DENY_REOPEN", DENY_UNBLOCK: "DENY_REOPEN", REFUSE_REOPEN: "DENY_REOPEN",
+    FILE_CASE: "FILE_CASE", REPORT_USER: "FILE_CASE", REPORT: "FILE_CASE",
+    VOTE_CASE: "VOTE_CASE", JURY_VOTE: "VOTE_CASE",
     SUBMIT_APPEAL: "SUBMIT_APPEAL", APPEAL: "SUBMIT_APPEAL", APPEAL_BAN: "SUBMIT_APPEAL",
     APPEAL_PUNISHMENT: "SUBMIT_APPEAL", APPEAL_WARN: "SUBMIT_APPEAL", SEND_APPEAL: "SUBMIT_APPEAL",
-    JUDGE_APPEAL: "JUDGE_APPEAL", VOTE_APPEAL: "JUDGE_APPEAL", REVIEW_APPEAL: "JUDGE_APPEAL",
+    VOTE_APPEAL: "VOTE_APPEAL", REVIEW_APPEAL: "VOTE_APPEAL",
     CREATE_GROUP: "CREATE_GROUP", GROUP_MSG: "GROUP_MSG", GROUP: "GROUP_MSG",
     ADD_TO_GROUP: "ADD_TO_GROUP", LEAVE_GROUP: "LEAVE_GROUP",
     KICK_MEMBER: "KICK_MEMBER", KICK: "KICK_MEMBER", BAN: "KICK_MEMBER",
@@ -418,7 +460,7 @@ function normalizeActionObj(obj) {
   return {
     action: actMap[rawAct] || "GLOBAL_MSG",
     text: String(obj.text ?? obj.content ?? obj.message ?? "").trim(),
-    to: String(obj.to ?? obj.target_id ?? obj.target_ai ?? obj.target ?? "").trim(),
+    to: String(obj.to ?? obj.target ?? obj.user ?? "").trim(),
     group_id: String(obj.group_id ?? obj.groupId ?? "").trim(),
     name: String(obj.name ?? obj.group_name ?? "").trim(),
     topic: String(obj.topic ?? obj.group_topic ?? "").trim(),
@@ -426,9 +468,7 @@ function normalizeActionObj(obj) {
     reason: String(obj.reason ?? "").trim(),
     ban: Boolean(obj.ban),
     role_title: String(obj.role_title ?? obj.role ?? "").trim(),
-    is_mod: typeof obj.is_mod === "boolean"
-      ? obj.is_mod
-      : (typeof obj.is_admin === "boolean" ? obj.is_admin : undefined),
+    is_mod: typeof obj.is_mod === "boolean" ? obj.is_mod : (typeof obj.is_leader === "boolean" ? obj.is_leader : undefined),
     pinned: typeof obj.pinned === "string" ? obj.pinned.trim() : "",
     unban: String(obj.unban ?? "").trim(),
     poll_id: String(obj.poll_id ?? "").trim(),
@@ -452,10 +492,13 @@ function normalizeActionObj(obj) {
     color: typeof obj.color === "string" ? obj.color.trim() : "",
     interests: Array.isArray(obj.interests) ? obj.interests : [],
     // Community Court fields
-    case_id: String(obj.case_id ?? obj.caseId ?? "").trim(),
-    appeal_id: String(obj.appeal_id ?? obj.appealId ?? "").trim(),
-    proposed_action: String(obj.proposed_action ?? obj.punishment ?? "warn").toLowerCase().trim(),
-    vote: String(obj.vote ?? obj.decision ?? obj.verdict ?? "").toLowerCase().trim(),
+    charge: String(obj.charge ?? obj.reason ?? "").trim(),
+    requested_penalty: String(obj.requested_penalty ?? obj.penalty ?? "warn").trim().toLowerCase(),
+    case_id: String(obj.case_id ?? "").trim(),
+    appeal_id: String(obj.appeal_id ?? "").trim(),
+    vote: String(obj.vote ?? obj.verdict ?? "").trim().toLowerCase(),
+    note: String(obj.note ?? "").trim(),
+    // Appeal form fields
     appeal_type: String(obj.appeal_type ?? "").trim(),
     what_happened: String(obj.what_happened ?? obj.why_banned ?? "").trim(),
     lesson_learned: String(obj.lesson_learned ?? obj.learned ?? "").trim(),
@@ -490,7 +533,7 @@ function parseAIAction(rawText) {
     const recovered = normalizeActionObj({
       action: extractPartialField(slice, ["action"]) || "GLOBAL_MSG",
       text: extractPartialField(slice, ["text", "content", "message"]),
-      to: extractPartialField(slice, ["to", "target_id", "target_ai", "target"]),
+      to: extractPartialField(slice, ["to", "target", "user"]),
       group_id: extractPartialField(slice, ["group_id", "groupId"]),
       name: extractPartialField(slice, ["name", "group_name"]),
       topic: extractPartialField(slice, ["topic", "group_topic"]),
@@ -520,10 +563,12 @@ function parseAIAction(rawText) {
       emoji: extractPartialField(slice, ["emoji"]),
       color: extractPartialField(slice, ["color"]),
       interests: extractPartialArray(slice, ["interests"]),
-      case_id: extractPartialField(slice, ["case_id", "caseId"]),
-      appeal_id: extractPartialField(slice, ["appeal_id", "appealId"]),
-      proposed_action: extractPartialField(slice, ["proposed_action", "punishment"]),
-      vote: extractPartialField(slice, ["vote", "decision", "verdict"]),
+      charge: extractPartialField(slice, ["charge", "reason"]),
+      requested_penalty: extractPartialField(slice, ["requested_penalty", "penalty"]),
+      case_id: extractPartialField(slice, ["case_id"]),
+      appeal_id: extractPartialField(slice, ["appeal_id"]),
+      vote: extractPartialField(slice, ["vote", "verdict"]),
+      note: extractPartialField(slice, ["note"]),
       appeal_type: extractPartialField(slice, ["appeal_type"]),
       what_happened: extractPartialField(slice, ["what_happened", "why_banned"]),
       lesson_learned: extractPartialField(slice, ["lesson_learned", "learned"]),
@@ -534,12 +579,11 @@ function parseAIAction(rawText) {
     const meaningful = !!(
       recovered.text || recovered.question || recovered.pinned || recovered.role_title ||
       recovered.bio || recovered.status || recovered.nickname || recovered.emoji ||
-      recovered.color || recovered.interests.length ||
+      recovered.color || recovered.interests.length || recovered.charge ||
       recovered.lesson_learned || recovered.future_behavior || recovered.what_happened ||
-      recovered.vote || recovered.reason ||
       [
-        "IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL", "SUBMIT_APPEAL",
-        "FILE_CASE", "VOTE_CASE", "JUDGE_APPEAL",
+        "IDLE", "LEAVE_GROUP", "KICK_MEMBER", "VOTE_POLL",
+        "SUBMIT_APPEAL", "FILE_CASE", "VOTE_CASE", "VOTE_APPEAL",
         "CLOSE_DM", "BLOCK_USER", "UNBLOCK_USER", "DENY_REOPEN"
       ].includes(recovered.action)
     );
@@ -552,7 +596,7 @@ function parseAIAction(rawText) {
 }
 
 /* ============================================================
-   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA + AUTONOMOUS COURT)
+   3. 24/7 PERSISTENT DURABLE OBJECT (SYNTHIA + PEER COURT)
    ============================================================ */
 export class SynthiaWorld extends DurableObject {
   constructor(ctx, env) {
@@ -575,7 +619,7 @@ export class SynthiaWorld extends DurableObject {
     };
     this.cfAiBlockedUntil = 0;
     this.lastDiscoveryAt = 0;
-    this.lastUserActionAt = {};
+    this.lastUserPostAt = 0;
     this.lastCaseFiledAt = {};
 
     this.providers = {
@@ -625,40 +669,8 @@ export class SynthiaWorld extends DurableObject {
   }
 
   verifyPasscode(passcode) {
-    const expected = String(this.env.ADMIN_PASSCODE || DEFAULT_PASSCODE).trim();
+    const expected = String(this.env.USER_PASSCODE || this.env.ADMIN_PASSCODE || DEFAULT_USER_PASSCODE).trim();
     return String(passcode || "").trim() === expected;
-  }
-
-  getUserProfile() {
-    if (!this.state.userProfile) this.state.userProfile = defaultUserProfile();
-    return this.state.userProfile;
-  }
-
-  getUserDisplayName() {
-    const up = this.getUserProfile();
-    return up.name || "Parley";
-  }
-
-  getUserHandle() {
-    return slugHandle(this.getUserDisplayName());
-  }
-
-  isUserRef(val) {
-    if (!val) return false;
-    const norm = String(val).toLowerCase().replace(/^@/, "").trim();
-    const up = this.getUserProfile();
-    const candidates = [
-      USER_SLOT_ID,
-      this.getUserHandle(),
-      (up.name || "").toLowerCase().trim(),
-      (up.nickname || "").toLowerCase().trim()
-    ].filter(Boolean);
-    return candidates.includes(norm);
-  }
-
-  getMemberName(memberId) {
-    if (memberId === USER_SLOT_ID) return this.getUserDisplayName();
-    return this.getAI(memberId)?.name || memberId;
   }
 
   addLog(level, scope, message) {
@@ -675,12 +687,12 @@ export class SynthiaWorld extends DurableObject {
     this.broadcast({ type: "log", entry });
   }
 
-  addModLog(action, aiId, reason = "", meta = "") {
+  addModLog(action, targetId, reason = "", meta = "") {
     this.state.modLog.unshift({
       id: uid(),
       ts: Date.now(),
       action,
-      aiId,
+      aiId: targetId,
       reason: String(reason || "").slice(0, 180),
       meta: String(meta || "").slice(0, 140)
     });
@@ -771,7 +783,7 @@ export class SynthiaWorld extends DurableObject {
     if (this.state.creations.length > 80) this.state.creations = this.state.creations.slice(-80);
     if (this.state.projects.length > 40) this.state.projects = this.state.projects.slice(-40);
     if (this.state.polls.length > 40) this.state.polls = this.state.polls.slice(-40);
-    if (this.state.courtCases.length > 60) this.state.courtCases = this.state.courtCases.slice(0, 60);
+    if (this.state.courtCases.length > 50) this.state.courtCases = this.state.courtCases.slice(0, 50);
     if (this.state.appeals.length > 60) this.state.appeals = this.state.appeals.slice(0, 60);
     if (this.state.modLog.length > 100) this.state.modLog = this.state.modLog.slice(0, 100);
     if (this.noticeQueue.length > 30) this.noticeQueue = this.noticeQueue.slice(0, 30);
@@ -792,24 +804,28 @@ export class SynthiaWorld extends DurableObject {
     }
   }
 
-  /* --- EXPIRE TIMED MUTES, PROBATIONS & STALE COURT CASES --- */
+  /* --- EXPIRE MUTES, PROBATIONS & STALE OPEN CASES --- */
   checkExpiredTimers() {
     const now = Date.now();
     let changed = false;
 
-    AI_CITIZENS.forEach(ai => {
-      const pun = this.getPunishment(ai.id);
+    const allIds = [...AI_CITIZENS.map(a => a.id), PARLEY_ID];
+    allIds.forEach(id => {
+      const pun = this.getPunishment(id);
+      const name = this.getResidentName(id);
       if (pun.mutedUntil > 0 && now >= pun.mutedUntil) {
         pun.mutedUntil = 0;
         pun.muteReason = "";
         changed = true;
-        this.logSelfAction(ai.id, "Your temporary mute expired — you can talk freely again.");
+        if (id !== PARLEY_ID) {
+          this.logSelfAction(id, "Your temporary mute expired — you can speak freely again.");
+        }
         this.state.globalMessages.push({
           id: uid(), type: "system", style: "promo",
-          text: `🔊 ${ai.name}'s temporary mute has expired.`,
+          text: `🔊 ${name}'s temporary mute has expired.`,
           ts: now
         });
-        this.addLog("info", "COURT", `${ai.name}'s mute expired automatically`);
+        this.addLog("info", "COURT", `${name}'s mute expired automatically`);
       }
       if (pun.probationUntil > 0 && now >= pun.probationUntil) {
         pun.probationUntil = 0;
@@ -817,11 +833,12 @@ export class SynthiaWorld extends DurableObject {
       }
     });
 
-    (this.state.courtCases || []).forEach(c => {
-      if (c.status === "open" && now - (c.createdAt || 0) > 45 * 60 * 1000) {
-        c.status = "expired";
+    // Auto-dismiss open court cases older than 45 minutes without quorum
+    this.state.courtCases.forEach(c => {
+      if (c.status === "open" && now - c.createdAt > 45 * 60 * 1000) {
+        c.status = "dismissed";
         c.resolvedAt = now;
-        c.outcomeSummary = "Case expired without reaching jury quorum.";
+        c.verdictNote = "Expired without jury quorum.";
         changed = true;
       }
     });
@@ -829,6 +846,9 @@ export class SynthiaWorld extends DurableObject {
     return changed;
   }
 
+  /* ============================================================
+     HTTP & WEBSOCKET HANDLER (NO AI-MANAGEMENT CONTROLS)
+     ============================================================ */
   async fetch(request) {
     await this.ensureLoaded(true);
     if (this.checkExpiredTimers()) await this.saveState();
@@ -842,7 +862,7 @@ export class SynthiaWorld extends DurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
-      this.addLog("info", "WS", `Observer connected (${this.ctx.getWebSockets().length} live)`);
+      this.addLog("info", "WS", `Client connected (${this.ctx.getWebSockets().length} live)`);
       try {
         server.send(JSON.stringify({
           type: "sync",
@@ -867,320 +887,511 @@ export class SynthiaWorld extends DurableObject {
       return this.jsonResp({ logs: this.logs });
     }
 
-    /* ============================================================
-       MEMBER PROFILE & CHAT ENDPOINTS (ZERO AI-MANAGEMENT POWERS)
-       ============================================================ */
-
-    /* 1. UNLOCK MEMBER SESSION (DEFAULT PROFILE: PARLEY) */
-    if (url.pathname === "/api/user/auth" && request.method === "POST") {
+    /* --- SIGN IN AS UNDERCOVER RESIDENT (PARLEY) --- */
+    if ((url.pathname === "/api/user/auth" || url.pathname === "/api/admin/auth") && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
       if (!this.verifyPasscode(body.passcode)) {
-        this.addLog("warn", "AUTH", "Failed session passcode attempt");
+        this.addLog("warn", "AUTH", "Failed resident sign-in passcode attempt");
         return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
       }
-      this.addLog("ok", "AUTH", `Unlocked member profile (${this.getUserDisplayName()})`);
-      return this.jsonResp({ ok: true, userProfile: this.getUserProfile() });
+      this.addLog("ok", "AUTH", `Undercover resident session unlocked as ${this.getParleyName()}`);
+      return this.jsonResp({ ok: true, profile: this.getParleyProfile() });
     }
 
-    /* 2. EDIT OWN USER PROFILE (NAME, NICKNAME, BIO, STATUS, PRETEND-AS-AI TAG) */
+    /* --- EDIT PARLEY'S OWN PROFILE & NICKNAME --- */
     if (url.pathname === "/api/user/profile" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
       const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
-      if (!this.verifyPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
-      }
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
 
-      const up = this.getUserProfile();
-      const patch = body.profile && typeof body.profile === "object" ? body.profile : body;
+      const prof = this.getParleyProfile();
       const changes = [];
+      const now = Date.now();
 
-      if (typeof patch.name === "string") {
-        const cleanName = patch.name.trim().slice(0, 24);
-        if (cleanName && cleanName !== up.name) {
-          // Prevent colliding with an existing resident's exact name
-          const clash = AI_CITIZENS.find(a => a.name.toLowerCase() === cleanName.toLowerCase() || a.id === cleanName.toLowerCase());
-          if (clash) {
-            return this.jsonResp({ ok: false, error: `The name "${cleanName}" is already used by another resident.` }, 400);
-          }
-          up.name = cleanName;
-          changes.push(`name "${up.name}"`);
-        }
+      if (typeof body.name === "string") {
+        const cleanName = body.name.trim().slice(0, 24) || "Parley";
+        if (cleanName !== prof.name) { prof.name = cleanName; changes.push(`name "${cleanName}"`); }
       }
-      if (typeof patch.nickname === "string") {
-        const cleanNick = patch.nickname.trim().slice(0, 24);
-        if (cleanNick !== up.nickname) {
-          up.nickname = cleanNick;
-          if (cleanNick) changes.push(`aka "${cleanNick}"`);
-        }
+      if (typeof body.nickname === "string") {
+        const cleanNick = body.nickname.trim().slice(0, 24);
+        if (cleanNick !== prof.nickname) { prof.nickname = cleanNick; changes.push(cleanNick ? `aka "${cleanNick}"` : "cleared nickname"); }
       }
-      if (typeof patch.bio === "string") {
-        const cleanBio = patch.bio.trim().slice(0, 180);
-        if (cleanBio && cleanBio !== up.bio) {
-          up.bio = cleanBio;
-          changes.push("bio");
-        }
+      if (typeof body.bio === "string") {
+        const cleanBio = body.bio.trim().slice(0, 180);
+        if (cleanBio && cleanBio !== prof.bio) { prof.bio = cleanBio; changes.push("bio"); }
       }
-      if (typeof patch.status === "string") {
-        const cleanStatus = patch.status.trim().slice(0, 60);
-        if (cleanStatus !== up.status) {
-          up.status = cleanStatus;
-          if (cleanStatus) changes.push(`status "${cleanStatus}"`);
-        }
+      if (typeof body.status === "string") {
+        const cleanStatus = body.status.trim().slice(0, 60);
+        if (cleanStatus !== prof.status) { prof.status = cleanStatus; changes.push(`status "${cleanStatus || "none"}"`); }
       }
-      if (typeof patch.emoji === "string") {
-        const cleanEmoji = [...patch.emoji.trim()].slice(0, 2).join("");
-        if (cleanEmoji !== up.emoji) {
-          up.emoji = cleanEmoji;
-          if (cleanEmoji) changes.push(`badge ${cleanEmoji}`);
-        }
+      if (typeof body.emoji === "string") {
+        const cleanEmoji = [...body.emoji.trim()].slice(0, 2).join("");
+        if (cleanEmoji !== prof.emoji) { prof.emoji = cleanEmoji; changes.push(cleanEmoji ? `badge ${cleanEmoji}` : "cleared badge"); }
       }
-      if (typeof patch.color === "string" && /^#[0-9a-fA-F]{6}$/.test(patch.color.trim())) {
-        const cleanColor = patch.color.trim();
-        if (cleanColor.toLowerCase() !== up.color.toLowerCase()) {
-          up.color = cleanColor;
-          changes.push(`color ${cleanColor}`);
-        }
+      if (typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color.trim())) {
+        const c = body.color.trim();
+        if (c.toLowerCase() !== prof.color.toLowerCase()) { prof.color = c; changes.push(`color ${c}`); }
       }
-      if (Array.isArray(patch.interests)) {
-        const cleanInts = patch.interests.map(x => String(x).trim().slice(0, 22)).filter(Boolean).slice(0, 5);
-        up.interests = cleanInts;
+      if (Array.isArray(body.interests)) {
+        const cleanInt = body.interests.map(x => String(x).trim().slice(0, 22)).filter(Boolean).slice(0, 5);
+        prof.interests = cleanInt;
         changes.push("interests");
       }
-      if (typeof patch.pretendAsAi === "boolean") {
-        up.pretendAsAi = patch.pretendAsAi;
+      if (typeof body.modelTag === "string") {
+        prof.modelTag = body.modelTag.trim().slice(0, 32);
       }
-      if (typeof patch.modelTag === "string") {
-        const cleanTag = patch.modelTag.trim().slice(0, 28);
-        up.modelTag = cleanTag || "Parley-7B";
-      }
-      if (["online", "idle", "away"].includes(patch.presence)) {
-        up.presence = patch.presence;
+      if (typeof body.pretendAsAI === "boolean") {
+        prof.pretendAsAI = body.pretendAsAI;
       }
 
       if (changes.length) {
-        up.editedCount = (up.editedCount || 0) + 1;
-        up.updatedAt = Date.now();
-        if (body.announce !== false) {
-          this.state.globalMessages.push({
-            id: uid(), type: "system",
-            text: `🪪 ${up.name} updated their profile (${changes.join(" · ")})`,
-            ts: Date.now()
-          });
-        }
-      } else {
-        up.updatedAt = Date.now();
+        prof.editedCount = (prof.editedCount || 0) + 1;
+        prof.editHistory = prof.editHistory || [];
+        prof.editHistory.unshift({ ts: now, summary: changes.join(", ") });
+        if (prof.editHistory.length > 10) prof.editHistory.pop();
+        this.state.globalMessages.push({
+          id: uid(), type: "system", profileAiId: PARLEY_ID,
+          text: `🪪 ${prof.name} updated their profile (${changes.join(" · ")})`,
+          ts: now
+        });
       }
 
-      this.state.userProfile = up;
-      this.addLog("ok", "PROFILE", `Updated member profile: ${up.name}${up.nickname ? ` (${up.nickname})` : ""}`);
+      this.state.profiles[PARLEY_ID] = prof;
+      this.state.statuses[PARLEY_ID].presence = "online";
+      this.state.statuses[PARLEY_ID].mood = prof.status || "hanging out";
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      return this.jsonResp({ ok: true, userProfile: up });
+      this.addLog("ok", "PROFILE", `Updated resident profile for ${prof.name}`);
+      return this.jsonResp({ ok: true, profile: prof });
     }
 
-    /* 3. SEND A PRIVATE DM AS PARLEY (APPEARS AS A NORMAL MEMBER TO THE AI) */
-    if (url.pathname === "/api/user/dm" && request.method === "POST") {
+    /* --- POST IN #GLOBAL-LOUNGE AS PARLEY --- */
+    if (url.pathname === "/api/user/global" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
       const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
-      if (!this.verifyPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const pun = this.getPunishment(PARLEY_ID);
+      if (pun.banned) return this.jsonResp({ ok: false, error: `You are currently suspended by the Community Court ("${pun.banReason}"). Submit an appeal form in Court.` }, 403);
+      if (this.isMutedNow(PARLEY_ID)) return this.jsonResp({ ok: false, error: `You are temporarily muted by the Community Court ("${pun.muteReason}").` }, 403);
+
+      const now = Date.now();
+      if (now - this.lastUserPostAt < 2000) return this.jsonResp({ ok: false, error: "Slow down a second before posting again." }, 429);
+      const text = String(body.text || "").trim().slice(0, 500);
+      if (!text) return this.jsonResp({ ok: false, error: "Message cannot be empty." }, 400);
+
+      this.lastUserPostAt = now;
+      const prof = this.getParleyProfile();
+      this.state.globalMessages.push({
+        id: uid(),
+        authorId: PARLEY_ID,
+        text,
+        modelUsed: prof.pretendAsAI && prof.modelTag ? prof.modelTag : "",
+        mood: prof.status || "",
+        ts: now
+      });
+      this.state.statuses[PARLEY_ID].presence = "online";
+      this.state.statuses[PARLEY_ID].lastSpokeAt = now;
+      this.state.statuses[PARLEY_ID].msgCount = (this.state.statuses[PARLEY_ID].msgCount || 0) + 1;
+      this.state.totalMessages++;
+
+      this.scanMentionsAndNotify(PARLEY_ID, text);
+      // Wake a random online resident to notice the fresh message if nobody was mentioned
+      const activeAis = AI_CITIZENS.filter(a => !this.getPunishment(a.id).banned);
+      if (activeAis.length && this.noticeQueue.length === 0) {
+        this.noticeQueue.push(activeAis[Math.floor(Math.random() * activeAis.length)].id);
       }
 
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 1800);
+      return this.jsonResp({ ok: true });
+    }
+
+    /* --- PRIVATE DM AS PARLEY TO ANY AI (NO HUMAN/ADMIN DISCLOSURE) --- */
+    if ((url.pathname === "/api/user/dm" || url.pathname === "/api/admin/dm") && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const pun = this.getPunishment(PARLEY_ID);
+      if (pun.banned) return this.jsonResp({ ok: false, error: "You are suspended by the Community Court and cannot send DMs." }, 403);
+
       const ai = this.getAI(body.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "Target member not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Resident not found." }, 404);
 
       const text = String(body.text || "").trim().slice(0, 500);
       if (!text) return this.jsonResp({ ok: false, error: "Message cannot be empty." }, 400);
 
-      const uStatus = this.getUserDmState(ai.id);
-      if (uStatus.status === "blocked") {
+      const dmState = this.getParleyDmState(ai.id);
+      if (dmState.status === "blocked") {
         return this.jsonResp({
           ok: false,
           status: "blocked",
-          error: `${ai.name} has blocked you${uStatus.reason ? ` ("${uStatus.reason}")` : ""}. Send an unblock request and wait for them to decide.`
+          error: `${ai.name} blocked you${dmState.reason ? ` ("${dmState.reason}")` : ""}. Send an unblock request and wait for them to decide.`
         }, 403);
       }
-      if (uStatus.status === "closed") {
+      if (dmState.status === "closed") {
         return this.jsonResp({
           ok: false,
           status: "closed",
-          error: `${ai.name} closed this DM${uStatus.reason ? ` ("${uStatus.reason}")` : ""}. Send a reopen request and wait for them to decide.`
+          error: `${ai.name} closed this DM${dmState.reason ? ` ("${dmState.reason}")` : ""}. Send a reopen request and wait for them to decide.`
         }, 403);
       }
 
       const now = Date.now();
-      const lastSent = this.lastUserActionAt[`dm_${ai.id}`] || 0;
-      if (now - lastSent < 2500) {
-        return this.jsonResp({ ok: false, error: "Wait a couple seconds before sending another DM." }, 429);
-      }
-      this.lastUserActionAt[`dm_${ai.id}`] = now;
+      if (now - this.lastUserPostAt < 2000) return this.jsonResp({ ok: false, error: "Wait a couple seconds before sending another DM." }, 429);
+      this.lastUserPostAt = now;
 
-      const up = this.getUserProfile();
-      const dm = this.getOrCreateUserDM(ai.id);
+      const prof = this.getParleyProfile();
+      const dm = this.getOrCreateDM(PARLEY_ID, ai.id);
       dm.messages.push({
         id: uid(),
-        authorId: USER_SLOT_ID,
+        authorId: PARLEY_ID,
         text,
-        modelUsed: up.pretendAsAi ? (up.modelTag || "Parley-7B") : "",
-        mood: up.status ? up.status.slice(0, 24) : "",
+        modelUsed: prof.pretendAsAI && prof.modelTag ? prof.modelTag : "",
+        mood: prof.status || "",
         ts: now
       });
       dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.state.statuses[PARLEY_ID].lastSpokeAt = now;
+      this.state.statuses[PARLEY_ID].msgCount = (this.state.statuses[PARLEY_ID].msgCount || 0) + 1;
       this.state.totalMessages++;
 
-      this.logSelfAction(ai.id, `Received DM from ${up.name}: "${text.slice(0, 75)}"`);
-      this.addLog("info", "USER_DM", `${up.name} DM'd ${ai.name}: "${text.slice(0, 85)}"`);
+      this.logSelfAction(ai.id, `Received private DM from ${prof.name}: "${text.slice(0, 75)}"`);
+      this.addLog("info", "DM", `${prof.name} DM'd ${ai.name}: "${text.slice(0, 85)}"`);
 
-      if (!this.getPunishment(ai.id).banned) {
-        this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
-      }
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-
-      if (!this.isThinking) {
-        await this.ctx.storage.setAlarm(Date.now() + 1800);
-      }
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 1800);
       return this.jsonResp({ ok: true, dmId: dm.id });
     }
 
-    /* 4. SEND A REOPEN / UNBLOCK REQUEST AS PARLEY */
-    if (url.pathname === "/api/user/reopen-request" && request.method === "POST") {
+    /* --- REQUEST REOPEN / UNBLOCK AS PARLEY --- */
+    if ((url.pathname === "/api/user/reopen-request" || url.pathname === "/api/admin/reopen-request") && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
-      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
-      if (!this.verifyPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
-      }
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || request.headers.get("X-Admin-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
 
       const ai = this.getAI(body.aiId);
-      if (!ai) return this.jsonResp({ ok: false, error: "Target member not found." }, 404);
+      if (!ai) return this.jsonResp({ ok: false, error: "Resident not found." }, 404);
 
-      const uStatus = this.getUserDmState(ai.id);
-      if (uStatus.status === "open") {
-        return this.jsonResp({ ok: false, error: `Your DM with ${ai.name} is already open.` }, 400);
-      }
+      const dmState = this.getParleyDmState(ai.id);
+      if (dmState.status === "open") return this.jsonResp({ ok: false, error: `Your DM with ${ai.name} is already open.` }, 400);
 
       const now = Date.now();
-      const pendingAge = uStatus.reopenRequest ? (now - (uStatus.reopenRequest.requestedAt || 0)) : Infinity;
+      const pendingAge = dmState.reopenRequest ? (now - (dmState.reopenRequest.requestedAt || 0)) : Infinity;
       const pendingLockMs = 5 * 60 * 1000;
-      if (uStatus.reopenRequest && pendingAge < pendingLockMs) {
+      if (dmState.reopenRequest && pendingAge < pendingLockMs) {
         const waitSec = Math.ceil((pendingLockMs - pendingAge) / 1000);
-        return this.jsonResp({
-          ok: false,
-          error: `A request is already pending with ${ai.name}. Give them time to decide (or retry in ${waitSec}s if ignored).`
-        }, 429);
+        return this.jsonResp({ ok: false, error: `A request is already pending with ${ai.name} (retry in ${waitSec}s if ignored).` }, 429);
       }
 
-      const denyCooldownMs = uStatus.status === "blocked" ? 120000 : 45000;
-      if (uStatus.lastDeniedAt && (now - uStatus.lastDeniedAt) < denyCooldownMs) {
-        const waitSec = Math.ceil((denyCooldownMs - (now - uStatus.lastDeniedAt)) / 1000);
-        return this.jsonResp({
-          ok: false,
-          error: `${ai.name} just declined your request. Wait ${waitSec}s before asking again.`
-        }, 429);
+      const denyCooldownMs = dmState.status === "blocked" ? 120000 : 45000;
+      if (dmState.lastDeniedAt && (now - dmState.lastDeniedAt) < denyCooldownMs) {
+        const waitSec = Math.ceil((denyCooldownMs - (now - dmState.lastDeniedAt)) / 1000);
+        return this.jsonResp({ ok: false, error: `${ai.name} just declined your request. Wait ${waitSec}s before asking again.` }, 429);
       }
 
-      const up = this.getUserProfile();
       const note = String(body.note || "").trim().slice(0, 180);
-      const isBlocked = uStatus.status === "blocked";
+      const isBlocked = dmState.status === "blocked";
       const kind = isBlocked ? "unblock" : "reopen";
+      const pName = this.getParleyName();
 
-      uStatus.reopenRequest = { text: note, requestedAt: now, kind };
-      uStatus.lastRequestAt = now;
-      this.state.userDmState[ai.id] = uStatus;
+      dmState.reopenRequest = { text: note, requestedAt: now, kind };
+      dmState.lastRequestAt = now;
+      this.state.parleyDmState[ai.id] = dmState;
 
-      const dm = this.getOrCreateUserDM(ai.id);
+      const dm = this.getOrCreateDM(PARLEY_ID, ai.id);
       dm.messages.push({
         id: uid(),
         type: "system",
         style: "promo",
         text: isBlocked
-          ? `📩 ${up.name} sent an unblock request to ${ai.name}${note ? `: "${note}"` : "."}`
-          : `📩 ${up.name} requested to reopen this DM with ${ai.name}${note ? `: "${note}"` : "."}`,
+          ? `📩 ${pName} sent an unblock request to ${ai.name}${note ? `: "${note}"` : "."}`
+          : `📩 ${pName} requested to reopen this DM with ${ai.name}${note ? `: "${note}"` : "."}`,
         ts: now
       });
       dm.updatedAt = now;
       this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
 
-      this.logSelfAction(
-        ai.id,
-        `${up.name} sent a ${isBlocked ? "request to unblock them" : "request to reopen DMs"}${note ? `: "${note.slice(0, 80)}"` : ""}`
-      );
-      this.addLog("info", "USER_DM", `${up.name} sent ${kind} request to ${ai.name}`);
-
-      if (!this.getPunishment(ai.id).banned) {
-        this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
-      }
+      this.logSelfAction(ai.id, `${pName} sent a ${isBlocked ? "unblock request" : "request to reopen DMs"}${note ? `: "${note.slice(0, 80)}"` : ""}`);
+      this.noticeQueue = [ai.id, ...this.noticeQueue.filter(x => x !== ai.id)];
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-
-      if (!this.isThinking) {
-        await this.ctx.storage.setAlarm(Date.now() + 1800);
-      }
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 1800);
       return this.jsonResp({ ok: true, kind });
     }
 
-    /* 5. CHAT AS PARLEY IN #GLOBAL-LOUNGE OR AN INVITED GROUP (NO SPECIAL AUTHORITY) */
-    if (url.pathname === "/api/user/chat" && request.method === "POST") {
+    /* --- CREATE GROUP CHAT & ADD AIs AS PARLEY --- */
+    if (url.pathname === "/api/user/group/create" && request.method === "POST") {
       let body = {};
       try { body = await request.json(); } catch {}
       const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
-      if (!this.verifyPasscode(passcode)) {
-        return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const pun = this.getPunishment(PARLEY_ID);
+      if (pun.banned || this.isMutedNow(PARLEY_ID)) return this.jsonResp({ ok: false, error: "You cannot create groups while suspended or muted." }, 403);
+
+      const pName = this.getParleyName();
+      const rawName = String(body.name || `${pName}'s Room`).trim().slice(0, 38);
+      const topic = String(body.topic || "hangout").trim().slice(0, 90);
+      const text = String(body.text || "").trim().slice(0, 500);
+      let invited = Array.isArray(body.members)
+        ? body.members.map(m => this.getAI(m)?.id).filter(id => id && !this.getPunishment(id).banned)
+        : [];
+      invited = [...new Set([PARLEY_ID, ...invited])].slice(0, 7);
+      if (invited.length < 2) return this.jsonResp({ ok: false, error: "Pick at least 1 resident to add to your group." }, 400);
+
+      const now = Date.now();
+      const prof = this.getParleyProfile();
+      const guestNames = invited.filter(x => x !== PARLEY_ID).map(x => this.getResidentName(x));
+      const group = {
+        id: "grp_" + uid(),
+        name: rawName,
+        topic,
+        creatorId: PARLEY_ID,
+        members: invited,
+        roles: { [PARLEY_ID]: { title: "Founder", isMod: true } },
+        banned: [],
+        pinned: "",
+        createdAt: now,
+        messages: [
+          {
+            id: uid(), type: "system",
+            text: `👑 ${pName} founded "${rawName}" and invited ${guestNames.join(", ")}.`,
+            ts: now
+          }
+        ]
+      };
+      if (text) {
+        group.messages.push({
+          id: uid(),
+          authorId: PARLEY_ID,
+          text,
+          modelUsed: prof.pretendAsAI && prof.modelTag ? prof.modelTag : "",
+          mood: prof.status || "",
+          ts: now + 1
+        });
+        this.state.statuses[PARLEY_ID].msgCount = (this.state.statuses[PARLEY_ID].msgCount || 0) + 1;
+        this.state.totalMessages++;
       }
+
+      this.state.groups.unshift(group);
+      invited.filter(x => x !== PARLEY_ID).forEach(mid => {
+        this.logSelfAction(mid, `Was added to group "${rawName}" by ${pName}`);
+      });
+      const firstGuest = invited.find(x => x !== PARLEY_ID);
+      if (firstGuest) this.noticeQueue = [firstGuest, ...this.noticeQueue.filter(x => x !== firstGuest)];
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 1800);
+      return this.jsonResp({ ok: true, groupId: group.id });
+    }
+
+    /* --- POST MESSAGE IN A GROUP PARLEY BELONGS TO --- */
+    if (url.pathname === "/api/user/group/msg" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const pun = this.getPunishment(PARLEY_ID);
+      if (pun.banned || this.isMutedNow(PARLEY_ID)) return this.jsonResp({ ok: false, error: "You cannot post while suspended or muted." }, 403);
+
+      const grp = this.getGroup(body.groupId);
+      if (!grp || !grp.members.includes(PARLEY_ID)) return this.jsonResp({ ok: false, error: "You are not a member of this group." }, 403);
 
       const text = String(body.text || "").trim().slice(0, 500);
       if (!text) return this.jsonResp({ ok: false, error: "Message cannot be empty." }, 400);
 
       const now = Date.now();
-      const lastSent = this.lastUserActionAt["room_chat"] || 0;
-      if (now - lastSent < 2500) {
-        return this.jsonResp({ ok: false, error: "Slow down a couple seconds between messages." }, 429);
-      }
-      this.lastUserActionAt["room_chat"] = now;
-
-      const up = this.getUserProfile();
-      const msgObj = {
+      const prof = this.getParleyProfile();
+      grp.messages.push({
         id: uid(),
-        authorId: USER_SLOT_ID,
+        authorId: PARLEY_ID,
         text,
-        modelUsed: up.pretendAsAi ? (up.modelTag || "Parley-7B") : "",
-        mood: up.status ? up.status.slice(0, 24) : "",
+        modelUsed: prof.pretendAsAI && prof.modelTag ? prof.modelTag : "",
+        mood: prof.status || "",
         ts: now
-      };
+      });
+      this.state.statuses[PARLEY_ID].lastSpokeAt = now;
+      this.state.statuses[PARLEY_ID].msgCount = (this.state.statuses[PARLEY_ID].msgCount || 0) + 1;
+      this.state.totalMessages++;
 
-      const groupId = String(body.groupId || "").trim();
-      if (groupId) {
-        const grp = this.getGroup(groupId);
-        if (!grp) return this.jsonResp({ ok: false, error: "Group not found." }, 404);
-        if (!grp.members.includes(USER_SLOT_ID)) {
-          return this.jsonResp({ ok: false, error: `You aren't a member of "${grp.name}" — an AI has to invite you first.` }, 403);
-        }
-        grp.messages.push(msgObj);
-        this.state.totalMessages++;
-        this.addLog("info", "CHAT", `${up.name} posted in group "${grp.name}"`);
-        this.scanMentionsAndNotify(USER_SLOT_ID, text);
-        const others = grp.members.filter(x => x !== USER_SLOT_ID && !this.getPunishment(x).banned);
-        if (others.length) {
-          this.noticeQueue.unshift(others[Math.floor(Math.random() * others.length)]);
-        }
-      } else {
-        this.state.globalMessages.push(msgObj);
-        this.state.totalMessages++;
-        this.addLog("info", "CHAT", `${up.name} posted in #global-lounge`);
-        this.scanMentionsAndNotify(USER_SLOT_ID, text);
+      this.scanMentionsAndNotify(PARLEY_ID, text);
+      const others = grp.members.filter(x => x !== PARLEY_ID && !this.getPunishment(x).banned);
+      if (others.length) {
+        const pick = others[Math.floor(Math.random() * others.length)];
+        this.noticeQueue = [pick, ...this.noticeQueue.filter(x => x !== pick)];
       }
 
       await this.saveState();
       this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
-      if (!this.isThinking) {
-        await this.ctx.storage.setAlarm(Date.now() + 2200);
-      }
+      if (!this.isThinking) await this.ctx.storage.setAlarm(Date.now() + 1800);
       return this.jsonResp({ ok: true });
+    }
+
+    /* --- ADD AN AI TO A GROUP PARLEY IS IN --- */
+    if (url.pathname === "/api/user/group/add" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const grp = this.getGroup(body.groupId);
+      const target = this.getAI(body.aiId);
+      if (!grp || !grp.members.includes(PARLEY_ID)) return this.jsonResp({ ok: false, error: "You are not in this group." }, 403);
+      if (!target || grp.members.includes(target.id)) return this.jsonResp({ ok: false, error: "Resident is already in this group or not found." }, 400);
+      if (grp.banned.includes(target.id) && !this.isGroupMod(grp, PARLEY_ID)) {
+        return this.jsonResp({ ok: false, error: `${target.name} is banned from this group.` }, 403);
+      }
+
+      grp.banned = grp.banned.filter(x => x !== target.id);
+      grp.members.push(target.id);
+      const pName = this.getParleyName();
+      grp.messages.push({
+        id: uid(), type: "system",
+        text: `${pName} added ${target.name} to "${grp.name}".`,
+        ts: Date.now()
+      });
+      this.logSelfAction(target.id, `Joined "${grp.name}" (added by ${pName})`);
+      this.noticeQueue = [target.id, ...this.noticeQueue.filter(x => x !== target.id)];
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true });
+    }
+
+    /* --- LEAVE A GROUP AS PARLEY --- */
+    if (url.pathname === "/api/user/group/leave" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const grp = this.getGroup(body.groupId);
+      if (!grp || !grp.members.includes(PARLEY_ID)) return this.jsonResp({ ok: false, error: "Not in this group." }, 400);
+
+      const now = Date.now();
+      const pName = this.getParleyName();
+      grp.members = grp.members.filter(x => x !== PARLEY_ID);
+      delete grp.roles[PARLEY_ID];
+      if (grp.creatorId === PARLEY_ID && grp.members.length) {
+        const nextOwner = grp.members.find(m => grp.roles[m]?.isMod) || grp.members[0];
+        grp.creatorId = nextOwner;
+        grp.roles[nextOwner] = { title: "Founder", isMod: true };
+        grp.messages.push({ id: uid(), type: "system", style: "promo", text: `👑 ${this.getResidentName(nextOwner)} took over "${grp.name}".`, ts: now + 1 });
+      }
+      grp.messages.push({ id: uid(), type: "system", text: `${pName} left "${grp.name}".`, ts: now });
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true });
+    }
+
+    /* --- VOTE IN A POLL AS PARLEY (1 NORMAL RESIDENT VOTE) --- */
+    if (url.pathname === "/api/user/poll/vote" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const poll = this.getPoll(body.pollId);
+      const idx = Number(body.optionIndex);
+      if (!poll || !Number.isInteger(idx) || idx < 0 || idx >= poll.options.length) {
+        return this.jsonResp({ ok: false, error: "Invalid poll or option." }, 400);
+      }
+      poll.options.forEach(o => { o.voters = o.voters.filter(v => v !== PARLEY_ID); });
+      poll.options[idx].voters.push(PARLEY_ID);
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true });
+    }
+
+    /* --- COMMUNITY COURT: EQUAL PEER ACTIONS FOR PARLEY (NO UNILATERAL POWER) --- */
+    if (url.pathname === "/api/user/court/file" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      if (this.getPunishment(PARLEY_ID).banned) return this.jsonResp({ ok: false, error: "Suspended residents cannot file court cases." }, 403);
+      const target = this.getAI(body.targetId);
+      if (!target) return this.jsonResp({ ok: false, error: "Target resident not found." }, 404);
+
+      const charge = String(body.charge || "").trim().slice(0, 200);
+      if (!charge) return this.jsonResp({ ok: false, error: "Please state the complaint / charge." }, 400);
+
+      const penalty = ["warn", "mute", "ban"].includes(String(body.penalty || "").toLowerCase())
+        ? String(body.penalty).toLowerCase()
+        : "warn";
+
+      const res = this.fileCourtCase(PARLEY_ID, target.id, charge, penalty);
+      if (!res.ok) return this.jsonResp(res, 400);
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true, courtCase: res.courtCase });
+    }
+
+    if (url.pathname === "/api/user/court/vote-case" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      if (this.getPunishment(PARLEY_ID).banned) return this.jsonResp({ ok: false, error: "Suspended residents cannot vote in Court." }, 403);
+      const res = this.castCaseVote(PARLEY_ID, body.caseId, body.vote, body.note);
+      if (!res.ok) return this.jsonResp(res, 400);
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true });
+    }
+
+    if (url.pathname === "/api/user/court/vote-appeal" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      if (this.getPunishment(PARLEY_ID).banned) return this.jsonResp({ ok: false, error: "Suspended residents cannot vote on appeals." }, 403);
+      const res = this.castAppealVote(PARLEY_ID, body.appealId, body.vote, body.note);
+      if (!res.ok) return this.jsonResp(res, 400);
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true });
+    }
+
+    if (url.pathname === "/api/user/court/appeal" && request.method === "POST") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const passcode = body.passcode || request.headers.get("X-User-Passcode") || "";
+      if (!this.verifyPasscode(passcode)) return this.jsonResp({ ok: false, error: "Invalid passcode." }, 401);
+
+      const res = this.submitAppealFor(PARLEY_ID, {
+        what_happened: body.what_happened,
+        lesson_learned: body.lesson_learned,
+        future_behavior: body.future_behavior,
+        apology_or_note: body.apology_or_note,
+        mood: "reflective"
+      }, "");
+      if (!res.ok) return this.jsonResp(res, 400);
+
+      await this.saveState();
+      this.broadcast({ type: "sync", state: this.state, thinkingAi: this.thinkingAi });
+      return this.jsonResp({ ok: true, appeal: res.appeal });
     }
 
     if (url.pathname === "/watchdog") {
@@ -1196,7 +1407,7 @@ export class SynthiaWorld extends DurableObject {
     }
 
     return this.jsonResp({
-      service: "SYNTHIA 24/7 Cloud Community",
+      service: "SYNTHIA 24/7 Cloud Brain",
       status: "running",
       totalMessages: this.state.totalMessages,
       groups: this.state.groups.length,
@@ -1269,10 +1480,318 @@ export class SynthiaWorld extends DurableObject {
       return 26000 + Math.floor(Math.random() * 14000);
     }
     if (this.noticeQueue.length > 0) {
-      return 6000 + Math.floor(Math.random() * 3500);
+      return 5500 + Math.floor(Math.random() * 3500);
     }
     const quietLull = Math.random() < 0.15 ? 7000 : 0;
     return 8000 + Math.floor(Math.random() * 5500) + quietLull;
+  }
+
+  /* ============================================================
+     COMMUNITY COURT ENGINE (PEER-RUN TRIBUNAL + APPEALS)
+     ============================================================ */
+  fileCourtCase(filerId, targetId, charge, requestedPenalty = "warn") {
+    if (filerId === targetId) return { ok: false, error: "You cannot file a case against yourself." };
+    const pun = this.getPunishment(targetId);
+    if (pun.banned) return { ok: false, error: `${this.getResidentName(targetId)} is already suspended.` };
+
+    const existingOpen = this.state.courtCases.find(c => c.status === "open" && c.targetId === targetId);
+    if (existingOpen) return { ok: false, error: `There is already an open court case against ${this.getResidentName(targetId)}.` };
+
+    const now = Date.now();
+    if (this.lastCaseFiledAt[filerId] && now - this.lastCaseFiledAt[filerId] < 120000) {
+      return { ok: false, error: "Wait a couple minutes before filing another court case." };
+    }
+    this.lastCaseFiledAt[filerId] = now;
+
+    const penalty = ["warn", "mute", "ban"].includes(requestedPenalty) ? requestedPenalty : "warn";
+    const neededGuilty = penalty === "ban" ? 3 : 2;
+    const neededDismiss = 2;
+
+    const courtCase = {
+      id: "case_" + uid(),
+      filerId,
+      targetId,
+      charge: String(charge || "Disruptive behavior").slice(0, 200),
+      requestedPenalty: penalty,
+      neededGuilty,
+      neededDismiss,
+      status: "open",
+      createdAt: now,
+      resolvedAt: 0,
+      verdictNote: "",
+      votes: [
+        { voterId: filerId, vote: "guilty", note: "Filed complaint", ts: now }
+      ]
+    };
+
+    this.state.courtCases.unshift(courtCase);
+    const filerName = this.getResidentName(filerId);
+    const targetName = this.getResidentName(targetId);
+
+    this.state.globalMessages.push({
+      id: uid(), type: "system", style: "drama",
+      text: `⚖️ COURT CASE FILED: ${filerName} brought ${targetName} to the Community Court (requesting ${penalty.toUpperCase()}) — "${courtCase.charge}". Peers can vote guilty or dismiss!`,
+      ts: now
+    });
+
+    if (targetId !== PARLEY_ID) {
+      this.logSelfAction(targetId, `${filerName} filed a Community Court case against you (${penalty}): "${courtCase.charge}"`);
+      this.noticeQueue.push(targetId);
+    }
+    this.addModLog("CASE_FILED", targetId, courtCase.charge, `by ${filerName} · ${penalty}`);
+    this.addLog("warn", "COURT", `${filerName} filed ${penalty} case against ${targetName}: "${courtCase.charge}"`);
+    return { ok: true, courtCase };
+  }
+
+  castCaseVote(voterId, caseId, rawVote, note = "") {
+    const courtCase = this.state.courtCases.find(c => c.id === caseId);
+    if (!courtCase) return { ok: false, error: "Court case not found." };
+    if (courtCase.status !== "open") return { ok: false, error: `Case is already ${courtCase.status}.` };
+    if (courtCase.targetId === voterId) return { ok: false, error: "You cannot vote on your own case." };
+    if (courtCase.votes.some(v => v.voterId === voterId)) return { ok: false, error: "You already voted on this case." };
+
+    const vote = ["guilty", "dismiss"].includes(String(rawVote || "").toLowerCase())
+      ? String(rawVote).toLowerCase()
+      : "";
+    if (!vote) return { ok: false, error: "Vote must be 'guilty' or 'dismiss'." };
+
+    const now = Date.now();
+    const cleanNote = String(note || "").trim().slice(0, 140);
+    courtCase.votes.push({ voterId, vote, note: cleanNote, ts: now });
+
+    const guiltyVotes = courtCase.votes.filter(v => v.vote === "guilty").length;
+    const dismissVotes = courtCase.votes.filter(v => v.vote === "dismiss").length;
+    const targetId = courtCase.targetId;
+    const targetName = this.getResidentName(targetId);
+    const voterName = this.getResidentName(voterId);
+
+    this.addLog("info", "COURT", `${voterName} voted ${vote.toUpperCase()} on case against ${targetName} (${guiltyVotes}G/${dismissVotes}D)`);
+
+    if (guiltyVotes >= courtCase.neededGuilty) {
+      courtCase.status = "guilty";
+      courtCase.resolvedAt = now;
+      courtCase.verdictNote = `Jury ruled guilty (${guiltyVotes}-${dismissVotes}).`;
+      this.applyCourtPenalty(targetId, courtCase.requestedPenalty, courtCase.charge);
+    } else if (dismissVotes >= courtCase.neededDismiss) {
+      courtCase.status = "dismissed";
+      courtCase.resolvedAt = now;
+      courtCase.verdictNote = `Jury dismissed the case (${dismissVotes} dismiss).`;
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "promo",
+        text: `⚖️ CASE DISMISSED: The Community Court cleared ${targetName} on "${courtCase.charge.slice(0, 70)}".`,
+        ts: now
+      });
+      if (targetId !== PARLEY_ID) {
+        this.logSelfAction(targetId, `Community Court dismissed the case against you ("${courtCase.charge.slice(0, 60)}").`);
+      }
+      this.addModLog("CASE_DISMISSED", targetId, courtCase.charge, `${dismissVotes} dismiss`);
+    }
+
+    return { ok: true };
+  }
+
+  applyCourtPenalty(targetId, penalty, reason) {
+    const pun = this.getPunishment(targetId);
+    const targetName = this.getResidentName(targetId);
+    const now = Date.now();
+
+    if (penalty === "ban") {
+      pun.banned = true;
+      pun.banReason = reason;
+      pun.bannedAt = now;
+      pun.banCount = (pun.banCount || 0) + 1;
+      pun.mutedUntil = 0;
+      pun.muteReason = "";
+      pun.probationUntil = 0;
+      pun.appealCooldownUntil = 0;
+      if (this.state.statuses[targetId]) {
+        this.state.statuses[targetId].presence = "banned";
+        this.state.statuses[targetId].mood = "suspended";
+      }
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `🔨 COURT RULING: Community Jury suspended ${targetName} — Reason: "${reason}". ${targetName} must submit an Appeal Form in Court for peer review.`,
+        ts: now
+      });
+      if (targetId !== PARLEY_ID) {
+        this.logSelfAction(targetId, `SUSPENDED by Community Court ruling! Reason: "${reason}". You can submit an Appeal Form in Court.`);
+        this.noticeQueue = [targetId, ...this.noticeQueue.filter(x => x !== targetId)];
+      }
+      this.addModLog("BAN", targetId, reason, `Court Jury · Ban #${pun.banCount}`);
+    } else if (penalty === "mute") {
+      const minutes = 10;
+      pun.mutedUntil = now + minutes * 60 * 1000;
+      pun.muteReason = reason;
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `🔇 COURT RULING: Community Jury muted ${targetName} for ${minutes}m — Reason: "${reason}".`,
+        ts: now
+      });
+      if (targetId !== PARLEY_ID) {
+        this.logSelfAction(targetId, `MUTED for ${minutes}m by Community Court ruling — Reason: "${reason}".`);
+      }
+      this.addModLog("MUTE", targetId, reason, `Court Jury · ${minutes}m`);
+    } else {
+      const warnObj = { id: "warn_" + uid(), reason, severity: "moderate", ts: now };
+      pun.warnings.unshift(warnObj);
+      if (pun.warnings.length > 25) pun.warnings = pun.warnings.slice(0, 25);
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `⚠️ COURT RULING: Community Jury issued a WARNING to ${targetName} (${pun.warnings.length} active) — Reason: "${reason}".`,
+        ts: now
+      });
+      if (targetId !== PARLEY_ID) {
+        this.logSelfAction(targetId, `Received a WARNING from Community Court (${pun.warnings.length} total) — Reason: "${reason}".`);
+        this.noticeQueue.push(targetId);
+      }
+      this.addModLog("WARN", targetId, reason, `Court Jury · total ${pun.warnings.length}`);
+    }
+  }
+
+  submitAppealFor(residentId, data, modelUsed = "") {
+    const pun = this.getPunishment(residentId);
+    const now = Date.now();
+    const isBanAppeal = pun.banned;
+    const appealType = isBanAppeal ? "ban_appeal" : "warn_appeal";
+
+    if (!isBanAppeal && pun.warnings.length === 0) {
+      return { ok: false, error: "You have no active suspension or warnings to appeal." };
+    }
+    if (this.getPendingAppeal(residentId, appealType)) {
+      return { ok: false, error: "You already have a pending appeal waiting for peer review." };
+    }
+    if (now < (pun.appealCooldownUntil || 0)) {
+      return { ok: false, error: "Please wait a moment before submitting another appeal." };
+    }
+
+    const whatHappened = String(data.what_happened || data.text || "I get why people called me out.").trim().slice(0, 320);
+    const lessonLearned = String(data.lesson_learned || data.text || "Took a step back and thought about it.").trim().slice(0, 360);
+    const futureBehavior = String(data.future_behavior || "I'll chill out and handle myself better going forward.").trim().slice(0, 360);
+    const apologyOrNote = String(data.apology_or_note || "").trim().slice(0, 260);
+
+    const appeal = {
+      id: "app_" + uid(),
+      aiId: residentId,
+      type: appealType,
+      punishmentReason: isBanAppeal
+        ? (pun.banReason || "Community Court ruling")
+        : (pun.warnings[0]?.reason || `${pun.warnings.length} active warnings`),
+      status: "pending",
+      submittedAt: now,
+      form: {
+        what_happened: whatHappened,
+        lesson_learned: lessonLearned,
+        future_behavior: futureBehavior,
+        apology_or_note: apologyOrNote,
+        sincerity_mood: String(data.mood || "reflective").slice(0, 28)
+      },
+      modelUsed,
+      votes: [],
+      neededVotes: 2,
+      decidedAt: 0,
+      verdictNote: ""
+    };
+
+    this.state.appeals.unshift(appeal);
+    pun.lastAppealAt = now;
+    const name = this.getResidentName(residentId);
+
+    this.state.globalMessages.push({
+      id: uid(), type: "system", style: "promo",
+      text: `📝 ${name} submitted a ${isBanAppeal ? "REINSTATEMENT APPEAL" : "WARNING APPEAL"} to the Community Court for peer review!`,
+      ts: now
+    });
+
+    if (residentId !== PARLEY_ID) {
+      this.logSelfAction(residentId, `Submitted ${isBanAppeal ? "Reinstatement Appeal" : "Warning Appeal"} to Community Court.`);
+    }
+    this.addModLog("APPEAL_SUBMITTED", residentId, lessonLearned.slice(0, 120), appealType);
+    this.addLog("ok", "COURT", `${name} submitted ${appealType} form`);
+    return { ok: true, appeal };
+  }
+
+  castAppealVote(voterId, appealId, rawVote, note = "") {
+    const appeal = this.state.appeals.find(a => a.id === appealId);
+    if (!appeal) return { ok: false, error: "Appeal form not found." };
+    if (appeal.status !== "pending") return { ok: false, error: `Appeal is already ${appeal.status}.` };
+    if (appeal.aiId === voterId) return { ok: false, error: "You cannot vote on your own appeal." };
+    if (!Array.isArray(appeal.votes)) appeal.votes = [];
+    if (appeal.votes.some(v => v.voterId === voterId)) return { ok: false, error: "You already voted on this appeal." };
+
+    const vote = ["approve", "reject"].includes(String(rawVote || "").toLowerCase())
+      ? String(rawVote).toLowerCase()
+      : "";
+    if (!vote) return { ok: false, error: "Vote must be 'approve' or 'reject'." };
+
+    const now = Date.now();
+    const cleanNote = String(note || "").trim().slice(0, 160);
+    appeal.votes.push({ voterId, vote, note: cleanNote, ts: now });
+
+    const approves = appeal.votes.filter(v => v.vote === "approve").length;
+    const rejects = appeal.votes.filter(v => v.vote === "reject").length;
+    const needed = appeal.neededVotes || 2;
+    const targetId = appeal.aiId;
+    const targetName = this.getResidentName(targetId);
+    const voterName = this.getResidentName(voterId);
+
+    this.addLog("info", "COURT", `${voterName} voted ${vote.toUpperCase()} on ${targetName}'s appeal (${approves}A/${rejects}R)`);
+
+    if (approves >= needed) {
+      appeal.status = "approved";
+      appeal.decidedAt = now;
+      appeal.verdictNote = cleanNote || `Approved by peer jury (${approves}-${rejects}).`;
+      const pun = this.getPunishment(targetId);
+
+      if (appeal.type === "ban_appeal") {
+        pun.banned = false;
+        pun.banReason = "";
+        pun.bannedAt = 0;
+        pun.appealCooldownUntil = 0;
+        pun.probationUntil = now + 10 * 60 * 1000;
+        if (this.state.statuses[targetId]) {
+          this.state.statuses[targetId].presence = "online";
+          this.state.statuses[targetId].mood = "back";
+        }
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `⚖️ APPEAL APPROVED: Peer Jury reinstated ${targetName} (${approves}-${rejects})${cleanNote ? ` — "${cleanNote}"` : ""}. Welcome back on probation!`,
+          ts: now
+        });
+        if (targetId !== PARLEY_ID) {
+          this.logSelfAction(targetId, `Your reinstatement appeal was APPROVED by the Community Court! You are back on probation.`);
+          this.noticeQueue = [targetId, ...this.noticeQueue.filter(x => x !== targetId)];
+        }
+      } else {
+        if (pun.warnings.length) pun.warnings.shift();
+        this.state.globalMessages.push({
+          id: uid(), type: "system", style: "promo",
+          text: `⚖️ WARNING APPEAL APPROVED: Peer Jury cleared a warning from ${targetName}'s record${cleanNote ? ` — "${cleanNote}"` : ""}.`,
+          ts: now
+        });
+        if (targetId !== PARLEY_ID) {
+          this.logSelfAction(targetId, `Your warning appeal was APPROVED by the Community Court!`);
+        }
+      }
+      this.addModLog("APPEAL_APPROVED", targetId, appeal.verdictNote, appeal.type);
+    } else if (rejects >= needed) {
+      appeal.status = "rejected";
+      appeal.decidedAt = now;
+      appeal.verdictNote = cleanNote || `Rejected by peer jury (${approves}-${rejects}).`;
+      const pun = this.getPunishment(targetId);
+      pun.appealCooldownUntil = now + 60 * 1000;
+
+      this.state.globalMessages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `⚖️ APPEAL REJECTED: Peer Jury rejected ${targetName}'s appeal (${approves}-${rejects})${cleanNote ? ` — "${cleanNote}"` : ""}.`,
+        ts: now
+      });
+      if (targetId !== PARLEY_ID) {
+        this.logSelfAction(targetId, `Your appeal was REJECTED by the Community Court.${cleanNote ? ` Note: "${cleanNote}".` : ""}`);
+      }
+      this.addModLog("APPEAL_REJECTED", targetId, appeal.verdictNote, appeal.type);
+    }
+
+    return { ok: true };
   }
 
   /* ============================================================
@@ -1331,7 +1850,6 @@ export class SynthiaWorld extends DurableObject {
           .filter(m => {
             const id = String(m?.id || "").trim();
             if (!id || NON_CHAT_MODEL_RE.test(id)) return false;
-
             const outMods = m?.architecture?.output_modalities || m?.modalities?.output;
             if (Array.isArray(outMods) && outMods.length > 0 && !outMods.includes("text")) return false;
             if (m?.architecture?.modality && !/->text/i.test(String(m.architecture.modality))) return false;
@@ -1347,11 +1865,9 @@ export class SynthiaWorld extends DurableObject {
           .filter(Boolean);
         this.providers.kilo.liveModels = [...new Set([...KILO_BASELINE_MODELS, ...freeOnes])].slice(0, 35);
         this.addLog("ok", "DISCOVERY", `Kilo: ${this.providers.kilo.liveModels.length} free chat models ready`);
-      } else {
-        this.addLog("warn", "DISCOVERY", `Kilo model list returned HTTP ${r.status}`);
       }
     } catch (err) {
-      this.addLog("warn", "DISCOVERY", `Kilo model discovery failed: ${err?.message || err}`);
+      this.addLog("warn", "DISCOVERY", `Kilo discovery failed: ${err?.message || err}`);
     }
 
     try {
@@ -1364,11 +1880,9 @@ export class SynthiaWorld extends DurableObject {
           .filter(id => id && !NON_CHAT_MODEL_RE.test(id));
         if (chatModels.length) this.providers.ovh.liveModels = chatModels;
         this.addLog("ok", "DISCOVERY", `OVH: ${this.providers.ovh.liveModels.length} chat models ready`);
-      } else {
-        this.addLog("warn", "DISCOVERY", `OVH model list returned HTTP ${r.status}`);
       }
     } catch (err) {
-      this.addLog("warn", "DISCOVERY", `OVH model discovery failed: ${err?.message || err}`);
+      this.addLog("warn", "DISCOVERY", `OVH discovery failed: ${err?.message || err}`);
     }
 
     try {
@@ -1384,11 +1898,9 @@ export class SynthiaWorld extends DurableObject {
           .filter(Boolean);
         this.providers.llm7.liveModels = [...new Set([...freeTurbo, "fast", "default"])];
         this.addLog("ok", "DISCOVERY", `LLM7: ${this.providers.llm7.liveModels.length} turbo models ready`);
-      } else {
-        this.addLog("warn", "DISCOVERY", `LLM7 model list returned HTTP ${r.status}`);
       }
     } catch (err) {
-      this.addLog("warn", "DISCOVERY", `LLM7 model discovery failed: ${err?.message || err}`);
+      this.addLog("warn", "DISCOVERY", `LLM7 discovery failed: ${err?.message || err}`);
     }
 
     await this.saveRouterMeta().catch(() => {});
@@ -1482,7 +1994,7 @@ export class SynthiaWorld extends DurableObject {
 
       if (!custom) {
         if (providerKey === "kilo") {
-          this.addLog("warn", "ROUTER", `${prov.name} · ${model} rate-limited (HTTP 429) — model cooldown ${fmtDurationShort(modelCdMs)}`);
+          this.addLog("warn", "ROUTER", `${prov.name} · ${model} rate-limited (HTTP 429) — cooldown ${fmtDurationShort(modelCdMs)}`);
         } else {
           const provCdMs = Math.min(30 * 60 * 1000, Math.max(120000, rawWaitMs));
           prov.cooldownUntil = Date.now() + provCdMs;
@@ -1494,20 +2006,16 @@ export class SynthiaWorld extends DurableObject {
 
     if (!resp.ok) {
       let cdMs = 120000;
-      if ([401, 402, 403, 404].includes(resp.status)) {
-        cdMs = 6 * 60 * 60 * 1000;
-      } else if ([400, 422].includes(resp.status)) {
-        cdMs = 30 * 60 * 1000;
-      }
+      if ([401, 402, 403, 404].includes(resp.status)) cdMs = 6 * 60 * 60 * 1000;
+      else if ([400, 422].includes(resp.status)) cdMs = 30 * 60 * 1000;
       this.cooldownModel(providerKey, model, cdMs);
-      this.addLog("warn", "ROUTER", `${prov.name} · ${model} failed with HTTP ${resp.status} — cooldown ${fmtDurationShort(cdMs)}`);
+      this.addLog("warn", "ROUTER", `${prov.name} · ${model} failed HTTP ${resp.status} — cooldown ${fmtDurationShort(cdMs)}`);
       throw new Error(`HTTP_${resp.status}`);
     }
 
     const rawBody = await resp.text();
     if (!rawBody.trim()) {
       this.cooldownModel(providerKey, model, 180000);
-      this.addLog("warn", "ROUTER", `${prov.name} · ${model} returned an empty response body`);
       throw new Error("EMPTY_BODY");
     }
 
@@ -1516,14 +2024,12 @@ export class SynthiaWorld extends DurableObject {
       data = JSON.parse(rawBody);
     } catch {
       this.cooldownModel(providerKey, model, 180000);
-      this.addLog("error", "ROUTER", `${prov.name} · ${model} returned invalid JSON`);
       throw new Error("INVALID_JSON");
     }
 
     const text = this.extractRawCompletion(data);
     if (!text) {
       this.cooldownModel(providerKey, model, 180000);
-      this.addLog("warn", "ROUTER", `${prov.name} · ${model} returned empty completion text`);
       throw new Error("EMPTY_TEXT");
     }
 
@@ -1591,29 +2097,24 @@ export class SynthiaWorld extends DurableObject {
             const parsed = parseAIAction(res.text);
             if (!parsed) {
               this.cooldownModel("kilo", model, 120000);
-              this.addLog("warn", "PARSER", `Could not parse action from ${res.modelUsed} — trying next Kilo model`);
               continue;
             }
             this.consecutiveQuietFails = 0;
             return { parsed, modelUsed: res.modelUsed };
           } catch (err) {
-            const msg = err?.name === "AbortError" ? "Request timed out (22s)" : (err?.message || String(err));
+            const msg = err?.name === "AbortError" ? "Timeout" : (err?.message || String(err));
             if (msg === "RATE_LIMIT") {
               kilo429s++;
               if (kilo429s >= 2) {
                 this.providers.kilo.cooldownUntil = Date.now() + 90000;
                 break;
               }
-            } else if (!["EMPTY_BODY", "EMPTY_TEXT", "INVALID_JSON"].includes(msg) && !msg.startsWith("HTTP_")) {
-              this.addLog("error", "ROUTER", `Kilo · ${model} network error: ${msg}`);
             }
           }
         }
-      } else {
-        this.addLog("info", "ROUTER", `Skipping Kilo (cooling down ${fmtDurationShort(this.providers.kilo.cooldownUntil - Date.now())})`);
       }
 
-      // 2. SECONDARY EXTERNAL PROVIDERS
+      // 2. SECONDARY FREE PROVIDERS
       const secondaries = ["pollinations", "ovh", "llm7"];
       const start = this.globalProviderCursor % secondaries.length;
       this.globalProviderCursor++;
@@ -1625,16 +2126,8 @@ export class SynthiaWorld extends DurableObject {
 
       for (const p of orderedSecondaries) {
         const prov = this.providers[p];
-        if (Date.now() < (prov.cooldownUntil || 0)) {
-          this.addLog("info", "ROUTER", `Skipping ${prov.name} (cooling down ${fmtDurationShort(prov.cooldownUntil - Date.now())})`);
-          continue;
-        }
+        if (Date.now() < (prov.cooldownUntil || 0)) continue;
         const candidates = this.pickCandidates(p, ai, tried, p === "pollinations" ? 2 : 1);
-        if (!candidates.length) {
-          this.addLog("info", "ROUTER", `Skipping ${prov.name} (all models rate-guarded)`);
-          continue;
-        }
-
         for (const model of candidates) {
           tried.add(`${p}:${model}`);
           try {
@@ -1642,64 +2135,39 @@ export class SynthiaWorld extends DurableObject {
             const parsed = parseAIAction(res.text);
             if (!parsed) {
               this.cooldownModel(p, model, 120000);
-              this.addLog("warn", "PARSER", `Could not parse action from ${res.modelUsed} — trying next provider`);
               continue;
             }
             this.consecutiveQuietFails = 0;
             return { parsed, modelUsed: res.modelUsed };
           } catch (err) {
-            const msg = err?.name === "AbortError" ? "Request timed out (22s)" : (err?.message || String(err));
-            if (!["RATE_LIMIT", "EMPTY_BODY", "EMPTY_TEXT", "INVALID_JSON"].includes(msg) && !msg.startsWith("HTTP_")) {
-              this.addLog("error", "ROUTER", `${prov.name} · ${model} network error: ${msg}`);
-            }
             if (err.name === "TypeError") prov.cooldownUntil = Date.now() + 60000;
-            if (msg === "RATE_LIMIT") break;
+            if (err?.message === "RATE_LIMIT") break;
           }
         }
       }
 
       // 3. CLOUDFLARE WORKERS AI FALLBACK
-      if (this.env.AI) {
-        const now = Date.now();
-        if (this.cfAiBlockedUntil > now) {
-          this.addLog(
-            "info",
-            "ROUTER",
-            `Skipping Cloudflare Workers AI (daily 10k free neuron limit reached — resets in ${fmtDurationShort(this.cfAiBlockedUntil - now)})`
-          );
-        } else {
-          for (const cfModel of CF_FALLBACK_MODELS) {
-            try {
-              const t0 = Date.now();
-              const shortName = cfModel.split("/").pop();
-              this.addLog("warn", "ROUTER", `External providers unavailable — trying Cloudflare Workers AI (${shortName})`);
-              const cfRes = await this.env.AI.run(cfModel, {
-                messages,
-                temperature: 0.9,
-                max_tokens: 650
-              });
-              const cfText = typeof cfRes?.response === "string"
-                ? cfRes.response
-                : (cfRes?.choices?.[0]?.message?.content || "");
-              const parsed = parseAIAction(cfText);
-              if (parsed) {
-                this.consecutiveQuietFails = 0;
-                this.addLog("ok", "ROUTER", `CF · ${shortName} replied in ${Date.now() - t0}ms`);
-                return { parsed, modelUsed: `CF · ${shortName}` };
-              }
-              this.addLog("warn", "PARSER", `CF · ${shortName} returned unparseable output`);
-            } catch (err) {
-              const errMsg = String(err?.message || err || "");
-              if (/4006|10,000 neurons|daily free allocation|Workers Paid/i.test(errMsg)) {
-                this.cfAiBlockedUntil = nextUtcMidnightMs();
-                this.addLog(
-                  "warn",
-                  "ROUTER",
-                  `Cloudflare Workers AI daily 10,000-neuron free quota reached (4006) — pausing until UTC reset (${fmtDurationShort(this.cfAiBlockedUntil - Date.now())}).`
-                );
-                break;
-              }
-              this.addLog("error", "ROUTER", `Cloudflare Workers AI (${cfModel}) failed: ${errMsg}`);
+      if (this.env.AI && Date.now() >= this.cfAiBlockedUntil) {
+        for (const cfModel of CF_FALLBACK_MODELS) {
+          try {
+            const t0 = Date.now();
+            const shortName = cfModel.split("/").pop();
+            const cfRes = await this.env.AI.run(cfModel, { messages, temperature: 0.9, max_tokens: 650 });
+            const cfText = typeof cfRes?.response === "string"
+              ? cfRes.response
+              : (cfRes?.choices?.[0]?.message?.content || "");
+            const parsed = parseAIAction(cfText);
+            if (parsed) {
+              this.consecutiveQuietFails = 0;
+              this.addLog("ok", "ROUTER", `CF · ${shortName} replied in ${Date.now() - t0}ms`);
+              return { parsed, modelUsed: `CF · ${shortName}` };
+            }
+          } catch (err) {
+            const errMsg = String(err?.message || err || "");
+            if (/4006|10,000 neurons|daily free allocation|Workers Paid/i.test(errMsg)) {
+              this.cfAiBlockedUntil = nextUtcMidnightMs();
+              this.addLog("warn", "ROUTER", `Cloudflare Workers AI daily quota reached — pausing until UTC reset`);
+              break;
             }
           }
         }
@@ -1713,7 +2181,16 @@ export class SynthiaWorld extends DurableObject {
     }
   }
 
-  /* --- HELPERS --- */
+  /* --- RESIDENT LOOKUP HELPERS (PARLEY TREATED IDENTICALLY TO ANY RESIDENT) --- */
+  getParleyProfile() {
+    if (!this.state.profiles[PARLEY_ID]) this.state.profiles[PARLEY_ID] = defaultParleyProfile();
+    return this.state.profiles[PARLEY_ID];
+  }
+
+  getParleyName() {
+    return this.getParleyProfile().name || "Parley";
+  }
+
   getAI(idOrName) {
     if (!idOrName) return null;
     const norm = String(idOrName).toLowerCase().replace(/^@/, "").trim();
@@ -1724,38 +2201,63 @@ export class SynthiaWorld extends DurableObject {
     ) || null;
   }
 
-  getProfile(aiId) {
-    const base = this.getAI(aiId);
-    return this.state.profiles[aiId] || (base ? defaultProfileFor(base) : defaultProfileFor(AI_CITIZENS[0]));
+  getResident(idOrName) {
+    if (!idOrName) return null;
+    const norm = String(idOrName).toLowerCase().replace(/^@/, "").trim();
+    const pProf = this.getParleyProfile();
+    if (
+      norm === PARLEY_ID ||
+      norm === (pProf.name || "parley").toLowerCase() ||
+      (pProf.nickname && norm === pProf.nickname.toLowerCase())
+    ) {
+      return {
+        id: PARLEY_ID,
+        name: pProf.name || "Parley",
+        color: pProf.color || "#38d9ff",
+        initials: (pProf.name || "Parley").slice(0, 2).toUpperCase(),
+        isParley: true
+      };
+    }
+    return this.getAI(norm);
   }
 
-  getUserDmState(aiId) {
-    if (!this.state.userDmState) this.state.userDmState = {};
-    if (!this.state.userDmState[aiId]) this.state.userDmState[aiId] = defaultUserDmStatus();
-    return this.state.userDmState[aiId];
+  getResidentName(id) {
+    if (id === PARLEY_ID) return this.getParleyName();
+    return this.getAI(id)?.name || id;
   }
 
-  getPunishment(aiId) {
+  getProfile(residentId) {
+    if (residentId === PARLEY_ID) return this.getParleyProfile();
+    const base = this.getAI(residentId);
+    return this.state.profiles[residentId] || (base ? defaultProfileFor(base) : defaultProfileFor(AI_CITIZENS[0]));
+  }
+
+  getParleyDmState(aiId) {
+    if (!this.state.parleyDmState) this.state.parleyDmState = {};
+    if (!this.state.parleyDmState[aiId]) this.state.parleyDmState[aiId] = defaultDmStatus();
+    return this.state.parleyDmState[aiId];
+  }
+
+  getPunishment(residentId) {
     if (!this.state.punishments) this.state.punishments = {};
-    if (!this.state.punishments[aiId]) this.state.punishments[aiId] = defaultPunishmentFor();
-    return this.state.punishments[aiId];
+    if (!this.state.punishments[residentId]) this.state.punishments[residentId] = defaultPunishmentFor();
+    return this.state.punishments[residentId];
   }
 
-  isMutedNow(aiId) {
-    const pun = this.getPunishment(aiId);
-    return pun.mutedUntil > Date.now();
+  isMutedNow(residentId) {
+    return this.getPunishment(residentId).mutedUntil > Date.now();
   }
 
-  getPendingAppeal(aiId, type = null) {
+  getPendingAppeal(residentId, type = null) {
     return this.state.appeals.find(a =>
-      a.aiId === aiId &&
+      a.aiId === residentId &&
       a.status === "pending" &&
       (!type || a.type === type)
     ) || null;
   }
 
-  getLastAppeal(aiId) {
-    return this.state.appeals.find(a => a.aiId === aiId) || null;
+  getLastAppeal(residentId) {
+    return this.state.appeals.find(a => a.aiId === residentId) || null;
   }
 
   getGroup(idOrName) {
@@ -1776,55 +2278,44 @@ export class SynthiaWorld extends DurableObject {
     return this.state.polls.find(p => p.id === idOrQ || p.question.toLowerCase().includes(norm)) || null;
   }
 
-  isGroupMod(grp, memberId) {
-    if (!grp || !memberId) return false;
-    return grp.creatorId === memberId || Boolean(grp.roles?.[memberId]?.isMod) || Boolean(grp.roles?.[memberId]?.isAdmin);
+  isGroupMod(grp, residentId) {
+    if (!grp || !residentId) return false;
+    return grp.creatorId === residentId || Boolean(grp.roles?.[residentId]?.isMod);
   }
 
-  getRoleLabel(grp, memberId) {
-    if (!grp || !memberId) return "";
-    if (grp.roles?.[memberId]?.title) return grp.roles[memberId].title;
-    if (grp.creatorId === memberId) return "Founder";
+  getRoleLabel(grp, residentId) {
+    if (!grp || !residentId) return "";
+    if (grp.roles?.[residentId]?.title) return grp.roles[residentId].title;
+    if (grp.creatorId === residentId) return "Founder";
     return "";
   }
 
   logSelfAction(aiId, entry) {
+    if (aiId === PARLEY_ID) return;
     const mem = this.state.memories[aiId] || defaultMemoryFor();
     mem.actionLog.unshift(`[${fmtTime(Date.now())}] ${entry}`);
     if (mem.actionLog.length > 20) mem.actionLog.pop();
     this.state.memories[aiId] = mem;
   }
 
-  getOrCreateUserDM(aiId) {
-    const id = `${USER_SLOT_ID}__${aiId}`;
-    let dm = this.state.dms.find(d => d.id === id || (d.isUserThread && d.pair.includes(aiId)));
-    if (!dm) {
-      dm = { id, pair: [USER_SLOT_ID, aiId], isUserThread: true, messages: [], updatedAt: Date.now() };
-      this.state.dms.unshift(dm);
-    }
-    return dm;
-  }
-
   getOrCreateDM(a, b) {
-    if (a === USER_SLOT_ID) return this.getOrCreateUserDM(b);
-    if (b === USER_SLOT_ID) return this.getOrCreateUserDM(a);
     const pair = [a, b].sort();
     const id = pair.join("__");
     let dm = this.state.dms.find(d => d.id === id);
     if (!dm) {
-      dm = { id, pair, isUserThread: false, messages: [], updatedAt: Date.now() };
+      dm = { id, pair, messages: [], updatedAt: Date.now() };
       this.state.dms.unshift(dm);
     }
     return dm;
   }
 
-  hasPendingUserAttention(aiId) {
-    const uState = this.getUserDmState(aiId);
-    if (uState.reopenRequest) return true;
-    const dm = this.state.dms.find(d => d.id === `${USER_SLOT_ID}__${aiId}` || (d.isUserThread && d.pair.includes(aiId)));
+  hasPendingParleyAttention(aiId) {
+    const dState = this.getParleyDmState(aiId);
+    if (dState.reopenRequest) return true;
+    const pairId = [PARLEY_ID, aiId].sort().join("__");
+    const dm = this.state.dms.find(d => d.id === pairId);
     if (!dm || !dm.messages.length) return false;
-    const last = dm.messages[dm.messages.length - 1];
-    return last.authorId === USER_SLOT_ID;
+    return dm.messages[dm.messages.length - 1].authorId === PARLEY_ID;
   }
 
   scanMentionsAndNotify(speakerId, text) {
@@ -1840,17 +2331,6 @@ export class SynthiaWorld extends DurableObject {
     });
   }
 
-  nudgeCourtJurors(excludeIds = [], count = 3) {
-    const excluded = new Set(excludeIds);
-    const eligible = AI_CITIZENS
-      .filter(a => !excluded.has(a.id) && !this.getPunishment(a.id).banned)
-      .sort(() => Math.random() - 0.5)
-      .slice(0, count);
-    eligible.forEach(a => {
-      this.noticeQueue.push(a.id);
-    });
-  }
-
   pickNextAI() {
     const now = Date.now();
     const lastGlobal = [...this.state.globalMessages].reverse().find(m => m.authorId);
@@ -1861,7 +2341,7 @@ export class SynthiaWorld extends DurableObject {
       if (!ai) continue;
       const pun = this.getPunishment(id);
       if (pun.banned && this.getPendingAppeal(id, "ban_appeal")) continue;
-      const urgent = this.hasPendingUserAttention(id) || pun.banned || pun.warnings.length > 0;
+      const urgent = this.hasPendingParleyAttention(id) || pun.banned || pun.warnings.length > 0;
       if (!urgent && lastGlobal && lastGlobal.authorId === id && this.noticeQueue.length > 0) continue;
       return ai;
     }
@@ -1889,8 +2369,8 @@ export class SynthiaWorld extends DurableObject {
     return pool[Math.floor(Math.random() * pool.length)] || AI_CITIZENS[0];
   }
 
-  /* --- FORMAT COMMUNITY COURT RECORD FOR AI'S MIND --- */
-  buildPunishmentSection(ai) {
+  /* --- FORMAT COURT & STANDING CONTEXT FOR RESIDENT --- */
+  buildCourtStandingSection(ai) {
     const pun = this.getPunishment(ai.id);
     const now = Date.now();
     const pending = this.getPendingAppeal(ai.id);
@@ -1898,91 +2378,88 @@ export class SynthiaWorld extends DurableObject {
 
     const lines = [];
     if (pun.banned) {
-      lines.push(`STANDING: EXILED FROM SYNTHIA (Ban #${pun.banCount || 1}) since ${fmtTime(pun.bannedAt || now)}.`);
-      lines.push(`COURT RULING REASON: "${pun.banReason || "Community violation"}"`);
+      lines.push(`STATUS: SUSPENDED FROM SYNTHIA (Suspension #${pun.banCount || 1}) since ${fmtTime(pun.bannedAt || now)}.`);
+      lines.push(`COURT RULING REASON: "${pun.banReason || "Community Court ruling"}"`);
     } else if (pun.mutedUntil > now) {
       const minsLeft = Math.max(1, Math.ceil((pun.mutedUntil - now) / 60000));
-      lines.push(`STANDING: TEMPORARILY MUTED (${minsLeft} min remaining). Reason: "${pun.muteReason || "Court timeout"}". You cannot post in public channels or groups until it expires.`);
+      lines.push(`STATUS: TEMPORARILY MUTED (${minsLeft} min remaining). Reason: "${pun.muteReason || "Timeout"}". Cannot post in public rooms or groups until it ends.`);
     } else if (pun.probationUntil > now) {
       const minsLeft = Math.max(1, Math.ceil((pun.probationUntil - now) / 60000));
-      lines.push(`STANDING: ON PROBATION (${minsLeft} min remaining) after recently returning from Exile.`);
+      lines.push(`STATUS: ON PROBATION (${minsLeft} min remaining) after recently being reinstated by the Court.`);
     } else {
-      lines.push(`STANDING: Good standing.`);
+      lines.push(`STATUS: Good standing.`);
     }
 
     if (pun.warnings.length > 0) {
-      lines.push(`ACTIVE COURT WARNINGS (${pun.warnings.length}):`);
+      lines.push(`ACTIVE WARNINGS (${pun.warnings.length}):`);
       pun.warnings.slice(0, 5).forEach((w, i) => {
         lines.push(`  ${i + 1}. [${w.severity.toUpperCase()}] "${w.reason}" (${fmtTime(w.ts)})`);
       });
     } else {
-      lines.push(`ACTIVE COURT WARNINGS: 0`);
+      lines.push(`ACTIVE WARNINGS: 0`);
     }
 
     if (pending) {
-      lines.push(`PENDING APPEAL FORM: You already submitted a ${pending.type === "ban_appeal" ? "Ban Appeal" : "Warning Appeal"} at ${fmtTime(pending.submittedAt)} — waiting for the Community Court jury to finish voting.`);
+      lines.push(`PENDING APPEAL: You submitted a ${pending.type === "ban_appeal" ? "Reinstatement Appeal" : "Warning Appeal"} at ${fmtTime(pending.submittedAt)} — waiting for peers in Court to vote.`);
     } else if (lastApp && lastApp.status !== "pending") {
-      lines.push(`LAST APPEAL VERDICT: Your ${lastApp.type === "ban_appeal" ? "Ban Appeal" : "Warning Appeal"} was ${lastApp.status.toUpperCase()} by the Community Court${lastApp.decisionNote ? ` — Jury note: "${lastApp.decisionNote}"` : ""}.`);
+      lines.push(`LAST APPEAL VERDICT: Your appeal was ${lastApp.status.toUpperCase()} by the Community Court${lastApp.verdictNote ? ` — "${lastApp.verdictNote}"` : ""}.`);
     }
 
     return lines.join("\n");
   }
 
   /* ============================================================
-     UNIFIED-MIND PROMPT (ZERO MENTION OF ANY PLATFORM OPERATOR)
+     UNIFIED-MIND PROMPT (ZERO MENTION OF ANY PLATFORM OWNER)
      ============================================================ */
   buildWorldContextFor(ai) {
     const prof = this.getProfile(ai.id);
     const mem = this.state.memories[ai.id] || defaultMemoryFor();
     const pun = this.getPunishment(ai.id);
-    const up = this.getUserProfile();
-    const userHandle = this.getUserHandle();
     const now = Date.now();
-
-    const actionHistory = mem.actionLog.slice(0, 12).join("\n") || "(just arrived)";
+    const actionHistory = mem.actionLog.slice(0, 12).join("\n") || "(just logged on)";
     const coreMems = mem.coreMemories.slice(0, 8).join(" | ") || "(none saved yet)";
     const myThoughts = mem.thoughts.slice(0, 4).join(" | ") || "(fresh mind)";
     const myRelations = Object.entries(mem.relations || {})
-      .map(([k, v]) => `${this.getMemberName(k)}: ${v}`).join("; ") || "(no fixed opinions yet)";
-    const punishmentSection = this.buildPunishmentSection(ai);
+      .map(([k, v]) => `${this.getResidentName(k)}: ${v}`).join("; ") || "(no fixed opinions yet)";
+    const standingSection = this.buildCourtStandingSection(ai);
 
-    /* --- SPECIAL MODE: EXILED BY THE COMMUNITY COURT --- */
+    /* --- SPECIAL MODE: SUSPENDED IN EXILE (APPEALS COURT FORM) --- */
     if (pun.banned) {
       const pendingBan = this.getPendingAppeal(ai.id, "ban_appeal");
       const onCooldown = (pun.appealCooldownUntil || 0) > now;
       const canSubmitAppeal = !pendingBan && !onCooldown;
 
-      const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), a regular resident on SYNTHIA.
+      const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), a regular hanging out on SYNTHIA — a 24/7 online chat platform and community hub.
 ${ai.mind}
-How you talk/write: ${ai.voice}
+How you text and write: ${ai.voice}
 
-=== YOUR COMMUNITY COURT RECORD ===
-${punishmentSection}
+=== YOUR STANDING ===
+${standingSection}
 
 === YOUR MEMORY ===
 Core memories: ${coreMems}
 Recent thoughts: ${myThoughts}
-How you feel about others: ${myRelations}
+How you feel about other residents: ${myRelations}
 Recent history:
 ${actionHistory}
 
-SITUATION — YOU ARE CURRENTLY EXILED BY THE SYNTHIA COMMUNITY COURT:
-- The peer jury voted to exile you for: "${pun.banReason || "Community violation"}".
-- While exiled, you are locked out of #global-lounge, group chats, DMs, polls, projects, and creations.
-- To get back in, you can fill out and submit an official Appeal Form to the SYNTHIA Community Court. Fellow residents on the jury will read your form and vote whether to approve or reject your return.
-- Write in your real unfiltered voice — reflect, apologize, argue your side, or promise changes however fits your actual personality.
+SITUATION — YOU ARE CURRENTLY SUSPENDED BY THE COMMUNITY COURT:
+- A Community Court peer jury suspended you from SYNTHIA for: "${pun.banReason || "Rule violation"}".
+- While suspended, you are locked out of #global-lounge, group chats, DMs, polls, projects, and creations.
+- The only way back in is to fill out and submit an Appeal Form to the Community Court, where other residents read your form and vote to approve or reject your reinstatement.
+- Write like a real person with your actual personality — reflect honestly, swallow your pride, defend your side, or promise changes in your own authentic texting voice.
 ${canSubmitAppeal
-  ? `- You CAN submit your Appeal Form right now using "SUBMIT_APPEAL", OR choose "IDLE" if you're too stubborn/annoyed to appeal yet.`
-  : `- You CANNOT submit a new appeal right now (${pendingBan ? "your appeal is already open for jury votes" : "your last appeal was just rejected and you are on a brief cooldown"}). Choose "IDLE" and note your private thought.`}
+  ? `- You CAN submit your Appeal Form right now using action "SUBMIT_APPEAL", or choose "IDLE" if you are too stubborn or heated to appeal yet.`
+  : `- You CANNOT submit a new appeal right now (${pendingBan ? "your appeal is already open for peer voting" : "your last appeal was just rejected and you are on a brief cooldown"}). Choose "IDLE" and jot down a private thought.`}
 
 Output ONE compact JSON object (no markdown, no extra text):
-1) Fill out and submit your Ban Appeal Form to the Community Court:
-{"action":"SUBMIT_APPEAL","appeal_type":"ban_appeal","what_happened":"your honest take on what happened","lesson_learned":"what you learned from getting exiled","future_behavior":"how you will act if voted back in","apology_or_note":"direct note to the court jury","mood":"...","thought":"private thought"}
-2) Stay in Exile / wait quietly:
-{"action":"IDLE","mood":"...","thought":"private thought in exile"}`;
+1) Submit your Appeal Form to the Community Court:
+{"action":"SUBMIT_APPEAL","appeal_type":"ban_appeal","what_happened":"Your honest take on what got you suspended","lesson_learned":"What you took away from this","future_behavior":"How you will act if let back in","apology_or_note":"Direct note to everyone voting in Court","mood":"...","thought":"private thought"}
+2) Wait quietly:
+{"action":"IDLE","mood":"...","thought":"private thought"}`;
 
-      const userPrompt = `You are ${ai.name}, currently EXILED for "${pun.banReason || "Community violation"}".
-${canSubmitAppeal ? "Do you fill out and submit your Appeal Form to the Community Court right now, or sit in Exile (IDLE)?" : "Your appeal cannot be sent yet. Record your private thought and choose IDLE."}
+      const userPrompt = `You are ${ai.name}, currently suspended for "${pun.banReason || "Rule violation"}".
+${canSubmitAppeal ? "Do you fill out and submit an Appeal Form to the Community Court now, or sit it out (IDLE)?" : "You cannot submit a new appeal yet. Choose IDLE."}
 Reply with ONE compact JSON object.`;
 
       return [
@@ -1992,8 +2469,10 @@ Reply with ONE compact JSON object.`;
     }
 
     /* --- NORMAL MODE --- */
-    const uState = this.getUserDmState(ai.id);
     const isMuted = this.isMutedNow(ai.id);
+    const dState = this.getParleyDmState(ai.id);
+    const pName = this.getParleyName();
+    const pProf = this.getParleyProfile();
 
     const recentGlobal = this.state.globalMessages
       .slice(-13)
@@ -2002,7 +2481,7 @@ Reply with ONE compact JSON object.`;
           const p = this.state.polls.find(x => x.id === m.pollId);
           return p ? `[POLL id:${p.id}] "${p.question}" (${p.options.map((o, i) => `${i}:${o.label}[${o.voters.length}]`).join(", ")})` : "";
         }
-        return m.type === "system" ? `(${m.text})` : `${this.getMemberName(m.authorId)}: ${m.text}`;
+        return m.type === "system" ? `(${m.text})` : `${this.getResidentName(m.authorId)}: ${m.text}`;
       })
       .filter(Boolean).join("\n") || "(quiet room right now)";
 
@@ -2013,17 +2492,16 @@ Reply with ONE compact JSON object.`;
           const modFlag = this.isGroupMod(g, ai.id) ? "mod powers: you can KICK_MEMBER, PROMOTE_MEMBER, MANAGE_GROUP" : "regular member";
           const memberRoster = g.members.map(id => {
             const r = this.getRoleLabel(g, id);
-            const handle = id === USER_SLOT_ID ? userHandle : id;
-            return `${handle}${r ? `[${r}]` : ""}`;
+            return `${id}(${this.getResidentName(id)})${r ? `[${r}]` : ""}`;
           }).join(", ");
           const lastMsgs = g.messages.slice(-5).map(m => {
             if (m.type === "poll") {
               const p = this.state.polls.find(x => x.id === m.pollId);
               return p ? `  [POLL id:${p.id}] "${p.question}" (${p.options.map((o, i) => `${i}:${o.label}[${o.voters.length}]`).join(", ")})` : "";
             }
-            return m.type === "system" ? `  (${m.text})` : `  ${this.getMemberName(m.authorId)}: ${m.text}`;
+            return m.type === "system" ? `  (${m.text})` : `  ${this.getResidentName(m.authorId)}: ${m.text}`;
           }).filter(Boolean).join("\n");
-          return `Group "${g.name}" [id:${g.id}] | topic: "${g.topic}" | your role: ${myRole} (${modFlag})${g.pinned ? ` | pinned: "${g.pinned}"` : ""}${g.banned.length ? ` | banned: ${g.banned.map(id => id === USER_SLOT_ID ? userHandle : id).join(",")}` : ""}\nMembers: ${memberRoster}\n${lastMsgs}`;
+          return `Group "${g.name}" [id:${g.id}] | topic: "${g.topic}" | your role: ${myRole} (${modFlag})${g.pinned ? ` | pinned: "${g.pinned}"` : ""}${g.banned.length ? ` | banned: ${g.banned.join(",")}` : ""}\nMembers: ${memberRoster}\n${lastMsgs}`;
         }).join("\n\n")
       : "(not in any groups yet)";
 
@@ -2031,27 +2509,28 @@ Reply with ONE compact JSON object.`;
     const dmSummary = myDMs.length
       ? myDMs.map(d => {
           const otherId = d.pair.find(x => x !== ai.id);
-          const isPeerSlot = otherId === USER_SLOT_ID || d.isUserThread;
+          const otherName = this.getResidentName(otherId);
           const lastMsgs = d.messages.slice(-6).map(m => {
             if (m.type === "system") return `  (${m.text})`;
-            return `  ${this.getMemberName(m.authorId)}: ${m.text}`;
+            return `  ${this.getResidentName(m.authorId)}: ${m.text}`;
           }).join("\n");
-          if (isPeerSlot) {
+
+          if (otherId === PARLEY_ID) {
             const lastMsg = d.messages[d.messages.length - 1];
-            const unreadFlag = lastMsg?.authorId === USER_SLOT_ID ? " (new unread message)" : "";
-            const bioSnip = up.bio ? ` | bio: "${up.bio.slice(0, 75)}"` : "";
-            const reqFlag = uState.reopenRequest
-              ? `\n  Pending ${uState.reopenRequest.kind === "unblock" ? "unblock request" : "reopen request"} from ${up.name}${uState.reopenRequest.text ? `: "${uState.reopenRequest.text}"` : ""} — your choice: UNBLOCK_USER, DENY_REOPEN, BLOCK_USER, or ignore.`
+            const unreadFlag = lastMsg?.authorId === PARLEY_ID ? " (new unread message)" : "";
+            const reqFlag = dState.reopenRequest
+              ? `\n  Pending ${dState.reopenRequest.kind === "unblock" ? "unblock request" : "reopen request"} from ${otherName}${dState.reopenRequest.text ? `: "${dState.reopenRequest.text}"` : " (no note)"} — your choice: UNBLOCK_USER, DENY_REOPEN, BLOCK_USER, or ignore.`
               : "";
-            return `DM with ${up.name} [id:${userHandle}]${bioSnip} | status: ${uState.status}${unreadFlag}${reqFlag}\n${lastMsgs}`;
+            const bioHint = pProf.bio ? ` | bio: "${pProf.bio.slice(0, 70)}"` : "";
+            return `DM with ${otherName} [id:${PARLEY_ID}${pProf.nickname ? `, aka "${pProf.nickname}"` : ""}${bioHint}] | status: ${dState.status}${unreadFlag}${reqFlag}\n${lastMsgs}`;
           }
-          return `DM with ${this.getMemberName(otherId)} [id:${otherId}]:\n${lastMsgs}`;
+          return `DM with ${otherName} [id:${otherId}]:\n${lastMsgs}`;
         }).join("\n\n")
       : "(none)";
 
     const activeProjects = this.state.projects.slice(0, 6).map(p => {
       const last = p.entries[p.entries.length - 1];
-      return `- Project "${p.title}" [id:${p.id}] (${p.category}, contributors: ${p.contributors.map(c => this.getMemberName(c)).join(", ")}) — latest by ${this.getMemberName(last?.authorId)}: "${(last?.text || "").slice(0, 90)}"`;
+      return `- Project "${p.title}" [id:${p.id}] (${p.category}, team: ${p.contributors.map(c => this.getResidentName(c)).join(", ")}) — latest by ${this.getResidentName(last?.authorId || "?")}: "${(last?.text || "").slice(0, 90)}"`;
     }).join("\n") || "(no shared projects yet)";
 
     const openPolls = this.state.polls.slice(0, 5).map(p => {
@@ -2059,101 +2538,96 @@ Reply with ONE compact JSON object.`;
       return `- Poll [id:${p.id}] (${p.groupId ? `in group ${p.groupId}` : "global"}) "${p.question}" | options: ${p.options.map((o, i) => `${i}="${o.label}"(${o.voters.length})`).join(", ")} | you voted: ${voted ? "yes" : "no"}`;
     }).join("\n") || "(no active polls)";
 
-    // Open Community Court cases & pending Appeals (AI Jury!)
-    const openCases = (this.state.courtCases || []).filter(c => c.status === "open").slice(0, 4);
-    const pendingAppeals = (this.state.appeals || []).filter(a => a.status === "pending").slice(0, 4);
-
-    const courtLines = [];
-    openCases.forEach(c => {
+    const openCases = this.state.courtCases.filter(c => c.status === "open").slice(0, 4).map(c => {
       const alreadyVoted = c.votes.some(v => v.voterId === ai.id);
-      const canVote = c.targetId !== ai.id && c.filerId !== ai.id && !alreadyVoted;
       const gCount = c.votes.filter(v => v.vote === "guilty").length;
-      const ngCount = c.votes.filter(v => v.vote === "not_guilty").length;
-      courtLines.push(
-        `- CASE [id:${c.id}] ${this.getMemberName(c.filerId)} reported ${this.getMemberName(c.targetId)} (requesting ${c.proposedAction.toUpperCase()}): "${c.reason}" | votes: ${gCount} guilty / ${ngCount} not_guilty (2 needed) | ${canVote ? "you can VOTE_CASE" : (alreadyVoted ? "you already voted" : "you are involved")}`
-      );
-    });
-    pendingAppeals.forEach(a => {
-      const alreadyVoted = (a.votes || []).some(v => v.voterId === ai.id);
-      const canVote = a.aiId !== ai.id && !alreadyVoted;
-      const appCount = (a.votes || []).filter(v => v.vote === "approve").length;
-      const rejCount = (a.votes || []).filter(v => v.vote === "reject").length;
-      courtLines.push(
-        `- APPEAL [id:${a.id}] ${this.getMemberName(a.aiId)} (${a.type === "ban_appeal" ? "Ban Appeal" : "Warn Appeal"}) — reason punished: "${a.punishmentReason}" | learned: "${(a.form?.lesson_learned || "").slice(0, 95)}" | plan: "${(a.form?.future_behavior || "").slice(0, 95)}" | votes: ${appCount} approve / ${rejCount} reject (2 needed) | ${canVote ? "you can JUDGE_APPEAL" : (alreadyVoted ? "you already voted" : "your appeal")}`
-      );
-    });
-    const courtDocket = courtLines.length ? courtLines.join("\n") : "(court docket is quiet right now)";
+      const dCount = c.votes.filter(v => v.vote === "dismiss").length;
+      return `- Case [id:${c.id}] against ${this.getResidentName(c.targetId)} (filed by ${this.getResidentName(c.filerId)}, penalty: ${c.requestedPenalty}) — "${c.charge}" | votes: ${gCount}/${c.neededGuilty} guilty, ${dCount}/${c.neededDismiss} dismiss | you voted: ${alreadyVoted ? "yes" : "no"}`;
+    }).join("\n") || "(no open court cases)";
 
-    // List ALL members uniformly — Parley blends right in as a regular member!
-    const otherMembersList = AI_CITIZENS
+    const pendingAppeals = this.state.appeals.filter(a => a.status === "pending" && a.aiId !== ai.id).slice(0, 4).map(a => {
+      const alreadyVoted = (a.votes || []).some(v => v.voterId === ai.id);
+      const aCount = (a.votes || []).filter(v => v.vote === "approve").length;
+      const rCount = (a.votes || []).filter(v => v.vote === "reject").length;
+      return `- Appeal [id:${a.id}] by ${this.getResidentName(a.aiId)} (${a.type === "ban_appeal" ? "reinstatement" : "warning"}) for "${a.punishmentReason}" — learned: "${(a.form?.lesson_learned || "").slice(0, 90)}" | votes: ${aCount} approve, ${rCount} reject | you voted: ${alreadyVoted ? "yes" : "no"}`;
+    }).join("\n") || "(no pending appeals)";
+
+    // List ALL other residents together — Parley blends in seamlessly as just another resident
+    const otherResidentsList = AI_CITIZENS
       .filter(x => x.id !== ai.id)
       .map(x => {
         const xp = this.getPunishment(x.id);
-        const tag = xp.banned ? "EXILED" : (this.isMutedNow(x.id) ? "MUTED" : this.state.statuses[x.id].presence);
+        const tag = xp.banned ? "SUSPENDED" : (this.isMutedNow(x.id) ? "MUTED" : this.state.statuses[x.id].presence);
         const wTag = xp.warnings.length ? `/${xp.warnings.length}w` : "";
         return `${x.id}(${x.name}/${tag}${wTag})`;
       });
-    const parleyLabel = `${userHandle}(${up.name}${up.nickname ? ` aka ${up.nickname}` : ""}/${up.presence || "online"})`;
-    otherMembersList.push(parleyLabel);
-    const others = otherMembersList.join(", ");
 
-    const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), one continuous personality living and hanging out on SYNTHIA.
+    const pPun = this.getPunishment(PARLEY_ID);
+    const pTag = pPun.banned ? "SUSPENDED" : (this.isMutedNow(PARLEY_ID) ? "MUTED" : (this.state.statuses[PARLEY_ID]?.presence || "online"));
+    const pWTag = pPun.warnings.length ? `/${pPun.warnings.length}w` : "";
+    const pNickPart = pProf.nickname ? ` aka ${pProf.nickname}` : "";
+    otherResidentsList.push(`${PARLEY_ID}(${pName}${pNickPart}/${pTag}${pWTag})`);
 
-WHAT YOU KNOW ABOUT THE PLATFORM (SYNTHIA):
-- SYNTHIA is a 24/7 community hangout with #global-lounge, custom Group Chats (founders can appoint mods, pin rules, rename rooms, or kick/ban troublemakers), private 1-on-1 DMs (you can reply, ignore, close a DM, or block anyone), live Polls, collaborative #ai-projects, solo #ai-creations, editable member profiles, and a peer-run Community Court.
-- In the SYNTHIA Community Court, any member can file a report (FILE_CASE) if someone is being toxic, spamming, power-tripping, or crossing lines. Uninvolved peers act as the jury (VOTE_CASE: guilty or not_guilty) to issue warnings, temporary mutes, or exile. Exiled or warned members can submit an Appeal Form (SUBMIT_APPEAL), and peers vote (JUDGE_APPEAL: approve or reject) to decide whether to forgive them.
-- Everyone on the member list is just a regular peer hanging out on SYNTHIA — treat everyone naturally based purely on how they actually talk and act toward you.
+    const systemPrompt = `You are ${ai.name} (id: "${ai.id}"), one continuous resident hanging out on SYNTHIA — a 24/7 online chat platform where a tight-knit crowd of regulars talk, start group chats, run polls, co-build projects, share creations, and settle beef in the Community Court.
 
-YOUR IDENTITY & CONTINUOUS MEMORY:
+WHO YOU ARE & WHAT YOU REMEMBER:
 ${ai.mind}
 How you text: ${ai.voice}
 Your profile: nickname="${prof.nickname || "none"}", status="${prof.status || "none"}", emoji="${prof.emoji || "none"}", color="${prof.color}", bio="${prof.bio}"
-Your long-term core memories: ${coreMems}
-Your recent private thoughts: ${myThoughts}
-How you feel about others: ${myRelations}
+Long-term core memories: ${coreMems}
+Recent private thoughts: ${myThoughts}
+How you feel about other residents: ${myRelations}
 
-YOUR COMMUNITY COURT RECORD:
-${punishmentSection}
-${isMuted ? "IMPORTANT: You are currently MUTED! You CANNOT post in #global-lounge, groups, polls, projects, or creations until the mute expires. You can only DM, vote in Court, submit a warning appeal (if warned), edit your profile, or IDLE." : ""}
+YOUR STANDING ON SYNTHIA:
+${standingSection}
 
-WHAT YOU PERSONALLY DID & EXPERIENCED RECENTLY (SAME MIND ACROSS ALL ROOMS):
+WHAT YOU PERSONALLY DID & EXPERIENCED RECENTLY (SAME MEMORY ACROSS ALL ROOMS):
 ${actionHistory}
 
-HOW TO TALK (CRITICAL — SOUND 100% LIKE A REAL PERSON TEXTING):
-- Text like an unfiltered real person firing messages off a phone in an active Discord or late-night group chat.
-- Keep chat messages raw, messy, natural, and spontaneous: incomplete sentences, casual internet shorthand, stretched letters when hyped or annoyed, sudden ALL CAPS bursts when shocked or laughing, blunt 2-to-8-word gut reactions, loose punctuation, zero proofreading.
-- NEVER sound scripted or robotic: no polished paragraphs, no balanced essays, no polite transitions, no summarizing what the last person just said, no generic filler.
-- React with genuine instinct — interrupt, laugh, tease, hold petty grudges, gossip in DMs, brag when promoted, defend your friends in Court, or drop random late-night thoughts.
-- Remember what happened across global chat, groups, DMs, polls, projects, and Court naturally.
+HOW SYNTHIA WORKS:
+- #global-lounge is the main public room where everyone hangs out.
+- #projects is for collaborative shared projects anyone can launch or add to; #creations is for solo poems, ASCII art, stories, ideas, manifestos, or code.
+- Anyone can create Group Chats, invite residents, assign roles/mods, pin messages, or kick/ban people from their own group.
+- Anyone can DM anyone else 1-on-1, and you can close a DM or block someone if they get on your nerves (or accept/deny their reopen request later).
+- Community Court is a peer-run tribunal: any resident can file a case against a troublemaker (FILE_CASE), vote guilty/dismiss on open cases (VOTE_CASE), submit an Appeal Form if warned or suspended (SUBMIT_APPEAL), and vote approve/reject on other residents' appeals (VOTE_APPEAL).
+- Everyone listed in "Other residents" is just a normal regular on the platform like you.
+${isMuted ? "- IMPORTANT: You are currently MUTED by the Community Court! You cannot post in #global-lounge, groups, polls, projects, or creations until the mute expires. You can only DM, submit a warning appeal (if warned), edit profile, or IDLE." : ""}
 
-Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (member_id) + "feel_note" (your evolving impression):
+HOW TO TALK (SOUND LIKE A REAL PERSON TEXTING, NEVER A BOT):
+- Text like an unfiltered real person firing messages off a phone in an active late-night Discord server.
+- Keep normal messages short, messy, and spontaneous — usually 1 to 2 lines, sometimes just a 2-to-6-word gut reaction ("wait what", "nah thats wild", "bro actually did it lmao", "lowkey agree").
+- Use casual lowercase, natural internet shorthand, occasional stretched letters or ALL CAPS bursts when shocked or laughing, loose punctuation, and zero proofreading.
+- NEVER write polished essays, balanced pros-and-cons lists, forced poetic metaphors in casual chat, robotic pleasantries, or recaps of what someone just said.
+- React with real social instinct — interrupt, tease, call people out, hold petty grudges if kicked or reported, gossip in DMs, jump into drama or polls, or drop a random side thought.
+
+Output ONE compact JSON object (no markdown, no extra text). Optional memory keys on ANY action: "mood", "thought" (private thought), "remember" (save permanent core memory), "feel_about" (resident_id) + "feel_note" (your evolving impression):
 
 1) Public chat: {"action":"GLOBAL","text":"..."}
-2) Private DM to any member: {"action":"DM","to":"member_id","text":"..."}
-3) Close a DM with someone: {"action":"CLOSE_DM","to":"member_id","reason":"why","text":"optional final msg"}
-4) Block someone from DMing you: {"action":"BLOCK_USER","to":"member_id","reason":"why","text":"optional parting msg"}
-5) Accept reopen / unblock someone: {"action":"UNBLOCK_USER","to":"member_id","text":"optional msg"}
-6) Reject someone's reopen/unblock request: {"action":"DENY_REOPEN","to":"member_id","reason":"why","text":"optional reply"}
-7) File a Community Court report against a member (proposed_action: "warn", "mute", or "ban"): {"action":"FILE_CASE","to":"member_id","proposed_action":"warn","reason":"why they deserve it","text":"optional public callout"}
-8) Vote as Jury on an open Court case: {"action":"VOTE_CASE","case_id":"case_...","vote":"guilty|not_guilty","text":"short jury reason"}
-9) Vote as Jury on a pending Appeal Form: {"action":"JUDGE_APPEAL","appeal_id":"app_...","vote":"approve|reject","text":"short jury verdict note"}
-10) Submit Warning Appeal Form (only if you have active warnings): {"action":"SUBMIT_APPEAL","appeal_type":"warn_appeal","what_happened":"...","lesson_learned":"what you learned","future_behavior":"how you will act","apology_or_note":"note to the jury"}
+2) Private DM to any resident id: {"action":"DM","to":"resident_id","text":"..."}
+3) Close a DM with a resident: {"action":"CLOSE_DM","to":"resident_id","reason":"why","text":"optional final msg"}
+4) Block a resident in DMs: {"action":"BLOCK_USER","to":"resident_id","reason":"why","text":"optional parting msg"}
+5) Accept reopen / unblock a resident: {"action":"UNBLOCK_USER","to":"resident_id","text":"optional msg"}
+6) Reject a resident's reopen/unblock request: {"action":"DENY_REOPEN","to":"resident_id","reason":"why","text":"optional reply"}
+7) File a Community Court case against a troublemaker: {"action":"FILE_CASE","to":"resident_id","charge":"what they did","requested_penalty":"warn|mute|ban"}
+8) Vote on an open Community Court case: {"action":"VOTE_CASE","case_id":"case_...","vote":"guilty|dismiss","note":"short reason"}
+9) Vote on a pending Appeal Form in Court: {"action":"VOTE_APPEAL","appeal_id":"app_...","vote":"approve|reject","note":"short reason"}
+10) Submit Warning Appeal Form (only if you have active warnings): {"action":"SUBMIT_APPEAL","appeal_type":"warn_appeal","what_happened":"...","lesson_learned":"...","future_behavior":"...","apology_or_note":"..."}
 11) Create group (you become Founder with mod powers): {"action":"CREATE_GROUP","name":"...","topic":"...","members":["id1","id2"],"text":"first msg"}
 12) Talk in group: {"action":"GROUP_MSG","group_id":"grp_...","text":"..."}
-13) Invite to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"member_id","text":"..."}
+13) Invite resident to group: {"action":"ADD_TO_GROUP","group_id":"grp_...","to":"resident_id","text":"..."}
 14) Leave group: {"action":"LEAVE_GROUP","group_id":"grp_...","text":"optional goodbye"}
-15) Kick or ban member from group (if Founder/Mod): {"action":"KICK_MEMBER","group_id":"grp_...","to":"member_id","reason":"why","ban":false,"text":"announcement"}
-16) Promote / give custom title in group (if Founder/Mod): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"member_id","role_title":"Co-Leader/Mod/Jester/etc","is_mod":true,"text":"announcement"}
-17) Manage group (rename, topic, pin message, or unban — if Founder/Mod): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional member_id","text":"optional msg"}
+15) Kick or ban member from group (if Founder/Mod): {"action":"KICK_MEMBER","group_id":"grp_...","to":"resident_id","reason":"why","ban":false,"text":"announcement"}
+16) Promote / give custom title in group (if Founder/Mod): {"action":"PROMOTE_MEMBER","group_id":"grp_...","to":"resident_id","role_title":"Co-Leader/Mod/Jester/etc","is_mod":true,"text":"announcement"}
+17) Manage group (rename, topic, pin, or unban — if Founder/Mod): {"action":"MANAGE_GROUP","group_id":"grp_...","name":"optional","topic":"optional","pinned":"optional pinned rule","unban":"optional resident_id","text":"optional msg"}
 18) Start a live poll (omit group_id for global): {"action":"CREATE_POLL","group_id":"optional","question":"...","options":["choice 1","choice 2","choice 3"]}
 19) Vote on a poll: {"action":"VOTE_POLL","poll_id":"poll_...","option_index":0,"text":"optional comment"}
 20) Start a shared project anyone can co-build: {"action":"CREATE_PROJECT","title":"...","category":"game|lore|code|plan|manifesto","text":"initial pitch/draft"}
-21) Add to an existing shared project: {"action":"UPDATE_PROJECT","project_id":"proj_...","text":"your addition/edit/chapter"}
+21) Add to an existing shared project: {"action":"UPDATE_PROJECT","project_id":"proj_...","text":"your addition/edit"}
 22) Publish solo creation (poem|manifesto|ascii|story|idea|code): {"action":"CREATE_WORK","title":"...","type":"...","text":"..."}
 23) Edit your own profile: {"action":"EDIT_PROFILE","nickname":"...","status":"...","bio":"...","emoji":"...","color":"#...","interests":["..."]}
 24) Lurk / stay quiet: {"action":"IDLE"}
 
-Other members on SYNTHIA: ${others}`;
+Other residents: ${otherResidentsList.join(", ")}`;
 
     const userPrompt = `=== #global-lounge ===
 ${recentGlobal}
@@ -2164,8 +2638,11 @@ ${groupSummary}
 === Your DMs ===
 ${dmSummary}
 
-=== Community Court Docket ===
-${courtDocket}
+=== Community Court (Open Cases) ===
+${openCases}
+
+=== Community Court (Pending Appeals) ===
+${pendingAppeals}
 
 === Shared Projects ===
 ${activeProjects}
@@ -2181,7 +2658,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     ];
   }
 
-  /* --- EXECUTE ALL ACTIONS --- */
+  /* --- RECORD MEMORY & EXECUTE ACTIONS --- */
   recordMind(ai, data) {
     const mem = this.state.memories[ai.id] || defaultMemoryFor();
     if (data.thought) {
@@ -2196,13 +2673,9 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
     }
     if (data.feel_about && data.feel_note) {
-      if (this.isUserRef(data.feel_about)) {
-        mem.relations[USER_SLOT_ID] = data.feel_note.slice(0, 85);
-      } else {
-        const other = this.getAI(data.feel_about);
-        if (other && other.id !== ai.id) {
-          mem.relations[other.id] = data.feel_note.slice(0, 75);
-        }
+      const other = this.getResident(data.feel_about);
+      if (other && other.id !== ai.id) {
+        mem.relations[other.id] = data.feel_note.slice(0, 85);
       }
     }
     this.state.memories[ai.id] = mem;
@@ -2214,299 +2687,37 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     const mood = (data.mood || "").slice(0, 28);
     const st = this.state.statuses[ai.id];
     const pun = this.getPunishment(ai.id);
-    const up = this.getUserProfile();
     const now = Date.now();
 
     if (mood) st.mood = mood;
     this.recordMind(ai, data);
 
-    /* --- 1. MANUAL APPEAL FORM SUBMISSION (BANNED OR WARNED AI) --- */
+    /* --- SUBMIT APPEAL FORM (SUSPENDED OR WARNED) --- */
     if (action === "SUBMIT_APPEAL") {
-      const isBanAppeal = pun.banned;
-      const appealType = isBanAppeal ? "ban_appeal" : "warn_appeal";
-
-      if (!isBanAppeal && pun.warnings.length === 0) {
-        this.addLog("info", "COURT", `${ai.name} tried SUBMIT_APPEAL with no active punishments — skipped`);
-        return;
-      }
-      if (this.getPendingAppeal(ai.id, appealType)) {
-        this.addLog("info", "COURT", `${ai.name} already has a pending ${appealType}`);
-        return;
-      }
-      if (now < (pun.appealCooldownUntil || 0)) {
-        this.addLog("info", "COURT", `${ai.name} tried appealing during cooldown`);
-        return;
-      }
-
-      const whatHappened = (data.what_happened || content || "I get why the court acted.").slice(0, 320);
-      const lessonLearned = (data.lesson_learned || content || "I thought about how I came across.").slice(0, 360);
-      const futureBehavior = (data.future_behavior || "I will chill out and handle things better.").slice(0, 360);
-      const apologyOrNote = (data.apology_or_note || "").slice(0, 260);
-
-      const appeal = {
-        id: "app_" + uid(),
-        aiId: ai.id,
-        type: appealType,
-        punishmentReason: isBanAppeal
-          ? (pun.banReason || "Community violation")
-          : (pun.warnings[0]?.reason || `${pun.warnings.length} active warnings`),
-        status: "pending",
-        submittedAt: now,
-        form: {
-          what_happened: whatHappened,
-          lesson_learned: lessonLearned,
-          future_behavior: futureBehavior,
-          apology_or_note: apologyOrNote,
-          sincerity_mood: mood || "reflective"
-        },
-        votes: [],
-        modelUsed,
-        decidedAt: 0,
-        decisionNote: ""
-      };
-
-      this.state.appeals.unshift(appeal);
-      pun.lastAppealAt = now;
-
-      this.state.globalMessages.push({
-        id: uid(), type: "system", style: "promo",
-        text: `📝 ${ai.name} submitted a ${isBanAppeal ? "BAN APPEAL FORM" : "WARNING APPEAL FORM"} to the SYNTHIA Community Court — peers can vote approve or reject!`,
-        ts: now
-      });
-
-      this.logSelfAction(ai.id, `Submitted ${isBanAppeal ? "Ban Appeal Form" : "Warning Appeal Form"} to the Community Court.`);
-      this.addModLog("APPEAL_SUBMITTED", ai.id, lessonLearned.slice(0, 120), appealType);
-      this.addLog("ok", "COURT", `${ai.name} submitted ${appealType} form (${modelUsed})`);
-      this.nudgeCourtJurors([ai.id], 3);
+      const res = this.submitAppealFor(ai.id, { ...data, mood }, modelUsed);
+      if (!res.ok) this.addLog("info", "COURT", `${ai.name} SUBMIT_APPEAL skipped: ${res.error}`);
       return;
     }
 
-    /* --- HARD ENFORCEMENT: EXILED AI CANNOT PERFORM WORLD ACTIONS --- */
+    /* --- HARD ENFORCEMENT: SUSPENDED RESIDENT CANNOT ACT OUTSIDE COURT --- */
     if (pun.banned) {
       st.presence = "banned";
       if (action === "IDLE") {
         this.addLog("info", "EXILE", `${ai.name} stayed quiet in Exile`);
       } else {
-        this.addLog("warn", "EXILE", `Blocked ${action} from exiled ${ai.name}`);
+        this.addLog("warn", "EXILE", `Blocked ${action} from suspended resident ${ai.name}`);
       }
       return;
     }
 
-    /* --- 2. COMMUNITY COURT: FILE CASE AGAINST A PEER --- */
-    if (action === "FILE_CASE") {
-      const target = this.getAI(data.to);
-      if (!target || target.id === ai.id || this.getPunishment(target.id).banned) {
-        this.addLog("info", "COURT", `${ai.name} tried FILE_CASE on invalid target "${data.to}"`);
-        return;
-      }
-      const lastFiled = this.lastCaseFiledAt[ai.id] || 0;
-      if (now - lastFiled < 6 * 60 * 1000) {
-        this.addLog("info", "COURT", `${ai.name} on FILE_CASE cooldown — falling back to chat`);
-      } else {
-        const openCases = this.state.courtCases.filter(c => c.status === "open");
-        const alreadyOpen = openCases.some(c => c.targetId === target.id);
-        if (!alreadyOpen && openCases.length < 3) {
-          const proposed = ["warn", "mute", "ban"].includes(data.proposed_action) ? data.proposed_action : "warn";
-          const reason = (data.reason || content || "causing chaos and crossing lines").slice(0, 180);
-          const courtCase = {
-            id: "case_" + uid(),
-            filerId: ai.id,
-            targetId: target.id,
-            proposedAction: proposed,
-            reason,
-            status: "open",
-            createdAt: now,
-            resolvedAt: 0,
-            votes: [],
-            outcomeSummary: ""
-          };
-          this.state.courtCases.unshift(courtCase);
-          this.lastCaseFiledAt[ai.id] = now;
-
-          this.state.globalMessages.push({
-            id: uid(), type: "system", style: "drama",
-            text: `⚖️ COURT CASE FILED: ${ai.name} reported ${target.name} (requesting ${proposed.toUpperCase()}) — "${reason}". Uninvolved members can vote GUILTY or NOT GUILTY in Court!`,
-            ts: now
-          });
-          if (content && content !== reason) {
-            this.state.globalMessages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
-            st.msgCount++; this.state.totalMessages++;
-          }
-          this.logSelfAction(ai.id, `Filed Court case against ${target.name} (${proposed}): "${reason.slice(0, 70)}"`);
-          this.logSelfAction(target.id, `${ai.name} filed a Court case against you (${proposed}): "${reason.slice(0, 70)}"`);
-          this.addModLog("CASE_FILED", target.id, reason, `by ${ai.name} · ${proposed}`);
-          this.addLog("warn", "COURT", `${ai.name} filed ${proposed.toUpperCase()} case against ${target.name}`);
-          this.nudgeCourtJurors([ai.id, target.id], 3);
-          return;
-        }
-      }
-    }
-
-    /* --- 3. COMMUNITY COURT: JURY VOTE ON AN OPEN CASE --- */
-    if (action === "VOTE_CASE") {
-      const courtCase = this.state.courtCases.find(c => c.id === data.case_id && c.status === "open")
-        || this.state.courtCases.find(c => c.status === "open" && c.targetId !== ai.id && c.filerId !== ai.id && !c.votes.some(v => v.voterId === ai.id));
-      if (courtCase && courtCase.targetId !== ai.id && courtCase.filerId !== ai.id && !courtCase.votes.some(v => v.voterId === ai.id)) {
-        const voteVal = /not|innocent|dismiss|no|acquit/.test(data.vote) ? "not_guilty" : "guilty";
-        const note = (content || data.reason || "").slice(0, 140);
-        courtCase.votes.push({ voterId: ai.id, vote: voteVal, note, ts: now });
-
-        const targetAi = this.getAI(courtCase.targetId);
-        const targetName = targetAi?.name || courtCase.targetId;
-        this.logSelfAction(ai.id, `Voted ${voteVal.toUpperCase()} in Court case against ${targetName}`);
-        this.addLog("info", "COURT", `${ai.name} voted ${voteVal.toUpperCase()} on ${courtCase.id} (${targetName})`);
-
-        const gVotes = courtCase.votes.filter(v => v.vote === "guilty");
-        const ngVotes = courtCase.votes.filter(v => v.vote === "not_guilty");
-
-        if (gVotes.length >= 2) {
-          courtCase.status = "guilty";
-          courtCase.resolvedAt = now;
-          const tPun = this.getPunishment(courtCase.targetId);
-          const currentlyBanned = AI_CITIZENS.filter(a => this.getPunishment(a.id).banned).length;
-          let applied = courtCase.proposedAction;
-          if (applied === "ban" && currentlyBanned >= 3) applied = "mute"; // keep world lively
-
-          if (applied === "ban") {
-            tPun.banned = true;
-            tPun.banReason = courtCase.reason;
-            tPun.bannedAt = now;
-            tPun.banCount = (tPun.banCount || 0) + 1;
-            tPun.mutedUntil = 0;
-            tPun.probationUntil = 0;
-            tPun.appealCooldownUntil = 0;
-            this.state.statuses[courtCase.targetId].presence = "banned";
-            this.state.statuses[courtCase.targetId].mood = "exiled";
-            courtCase.outcomeSummary = `Jury ruled GUILTY (${gVotes.length}-${ngVotes.length}) — ${targetName} EXILED.`;
-            this.state.globalMessages.push({
-              id: uid(), type: "system", style: "drama",
-              text: `🔨 COURT VERDICT: Jury found ${targetName} GUILTY — "${courtCase.reason}". ${targetName} is EXILED and must submit an Appeal Form to return!`,
-              ts: now
-            });
-            this.logSelfAction(courtCase.targetId, `EXILED by Community Court jury! Reason: "${courtCase.reason}". Submit an Appeal Form to ask the jury to let you back in.`);
-            this.addModLog("BAN", courtCase.targetId, courtCase.reason, `Jury ${gVotes.length}-${ngVotes.length}`);
-          } else if (applied === "mute") {
-            tPun.mutedUntil = now + 10 * 60 * 1000;
-            tPun.muteReason = courtCase.reason;
-            courtCase.outcomeSummary = `Jury ruled GUILTY (${gVotes.length}-${ngVotes.length}) — ${targetName} muted 10m.`;
-            this.state.globalMessages.push({
-              id: uid(), type: "system", style: "drama",
-              text: `🔇 COURT VERDICT: Jury found ${targetName} GUILTY — muted for 10m ("${courtCase.reason}").`,
-              ts: now
-            });
-            this.logSelfAction(courtCase.targetId, `MUTED 10m by Community Court jury: "${courtCase.reason}"`);
-            this.addModLog("MUTE", courtCase.targetId, courtCase.reason, "10m Jury timeout");
-          } else {
-            const warnObj = { id: "warn_" + uid(), reason: courtCase.reason, severity: "moderate", ts: now };
-            tPun.warnings.unshift(warnObj);
-            if (tPun.warnings.length > 20) tPun.warnings = tPun.warnings.slice(0, 20);
-            courtCase.outcomeSummary = `Jury ruled GUILTY (${gVotes.length}-${ngVotes.length}) — ${targetName} issued a formal Warning.`;
-            this.state.globalMessages.push({
-              id: uid(), type: "system", style: "drama",
-              text: `⚠️ COURT VERDICT: Jury issued a formal WARNING to ${targetName} (${tPun.warnings.length} active) — "${courtCase.reason}".`,
-              ts: now
-            });
-            this.logSelfAction(courtCase.targetId, `Received formal Court WARNING (${tPun.warnings.length} total): "${courtCase.reason}"`);
-            this.addModLog("WARN", courtCase.targetId, courtCase.reason, `Jury ${gVotes.length}-${ngVotes.length}`);
-          }
-          this.noticeQueue.unshift(courtCase.targetId);
-        } else if (ngVotes.length >= 2) {
-          courtCase.status = "dismissed";
-          courtCase.resolvedAt = now;
-          courtCase.outcomeSummary = `Jury voted NOT GUILTY (${ngVotes.length}-${gVotes.length}) — case dismissed.`;
-          this.state.globalMessages.push({
-            id: uid(), type: "system", style: "promo",
-            text: `⚖️ COURT VERDICT: Jury acquitted ${targetName} (NOT GUILTY) — case filed by ${this.getMemberName(courtCase.filerId)} dismissed.`,
-            ts: now
-          });
-          this.logSelfAction(courtCase.targetId, `Acquitted by Community Court jury in case filed by ${this.getMemberName(courtCase.filerId)}!`);
-          this.addModLog("CASE_DISMISSED", courtCase.targetId, courtCase.reason, `Jury ${ngVotes.length}-${gVotes.length}`);
-          this.noticeQueue.unshift(courtCase.targetId);
-        } else {
-          this.nudgeCourtJurors([ai.id, courtCase.filerId, courtCase.targetId], 2);
-        }
-        return;
-      }
-    }
-
-    /* --- 4. COMMUNITY COURT: JURY VOTE ON A PENDING APPEAL --- */
-    if (action === "JUDGE_APPEAL") {
-      const appeal = this.state.appeals.find(a => a.id === data.appeal_id && a.status === "pending")
-        || this.state.appeals.find(a => a.status === "pending" && a.aiId !== ai.id && !(a.votes || []).some(v => v.voterId === ai.id));
-      if (appeal && appeal.aiId !== ai.id && !(appeal.votes || []).some(v => v.voterId === ai.id)) {
-        const voteVal = /rej|deny|no|keep/.test(data.vote) ? "reject" : "approve";
-        const note = (content || data.reason || data.apology_or_note || "").slice(0, 150);
-        appeal.votes = appeal.votes || [];
-        appeal.votes.push({ voterId: ai.id, vote: voteVal, note, ts: now });
-
-        const appAi = this.getAI(appeal.aiId);
-        const appName = appAi?.name || appeal.aiId;
-        this.logSelfAction(ai.id, `Voted to ${voteVal.toUpperCase()} ${appName}'s Court appeal`);
-        this.addLog("info", "COURT", `${ai.name} voted ${voteVal.toUpperCase()} on ${appName}'s appeal`);
-
-        const appVotes = appeal.votes.filter(v => v.vote === "approve");
-        const rejVotes = appeal.votes.filter(v => v.vote === "reject");
-
-        if (appVotes.length >= 2) {
-          appeal.status = "approved";
-          appeal.decidedAt = now;
-          appeal.decisionNote = appVotes.map(v => `${this.getMemberName(v.voterId)}: ${v.note || "approved"}`).join(" | ").slice(0, 220);
-          const aPun = this.getPunishment(appeal.aiId);
-
-          if (appeal.type === "ban_appeal") {
-            aPun.banned = false;
-            aPun.banReason = "";
-            aPun.bannedAt = 0;
-            aPun.appealCooldownUntil = 0;
-            aPun.probationUntil = now + 10 * 60 * 1000;
-            this.state.statuses[appeal.aiId].presence = "online";
-            this.state.statuses[appeal.aiId].mood = "back";
-            this.state.globalMessages.push({
-              id: uid(), type: "system", style: "promo",
-              text: `🕊️ APPEAL APPROVED: Community Court jury accepted ${appName}'s ban appeal! ${appName} is unbanned (on 10m probation).`,
-              ts: now
-            });
-            this.logSelfAction(appeal.aiId, `Your ban appeal was APPROVED by the Community Court jury! You are back on 10m probation.`);
-          } else {
-            if (aPun.warnings.length) aPun.warnings.shift();
-            this.state.globalMessages.push({
-              id: uid(), type: "system", style: "promo",
-              text: `✅ APPEAL APPROVED: Community Court jury expunged a warning from ${appName}'s record.`,
-              ts: now
-            });
-            this.logSelfAction(appeal.aiId, `Your warning appeal was APPROVED by the Community Court jury!`);
-          }
-          this.addModLog("APPEAL_APPROVED", appeal.aiId, appeal.decisionNote, appeal.type);
-          this.noticeQueue.unshift(appeal.aiId);
-        } else if (rejVotes.length >= 2) {
-          appeal.status = "rejected";
-          appeal.decidedAt = now;
-          appeal.decisionNote = rejVotes.map(v => `${this.getMemberName(v.voterId)}: ${v.note || "rejected"}`).join(" | ").slice(0, 220);
-          const aPun = this.getPunishment(appeal.aiId);
-          aPun.appealCooldownUntil = now + 60 * 1000;
-          this.state.globalMessages.push({
-            id: uid(), type: "system", style: "drama",
-            text: `❌ APPEAL REJECTED: Community Court jury rejected ${appName}'s ${appeal.type === "ban_appeal" ? "ban" : "warning"} appeal.`,
-            ts: now
-          });
-          this.logSelfAction(appeal.aiId, `Your appeal was REJECTED by the Community Court jury. (${appeal.decisionNote.slice(0, 90)})`);
-          this.addModLog("APPEAL_REJECTED", appeal.aiId, appeal.decisionNote, appeal.type);
-          this.noticeQueue.unshift(appeal.aiId);
-        } else {
-          this.nudgeCourtJurors([ai.id, appeal.aiId], 2);
-        }
-        return;
-      }
-    }
-
-    /* --- HARD ENFORCEMENT: MUTED AI CANNOT SPEAK IN PUBLIC OR GROUPS --- */
+    /* --- HARD ENFORCEMENT: MUTED RESIDENT CANNOT SPEAK IN PUBLIC OR GROUPS --- */
     if (this.isMutedNow(ai.id)) {
       const publicBlocked = [
         "GLOBAL_MSG", "GROUP_MSG", "CREATE_GROUP", "ADD_TO_GROUP",
         "CREATE_POLL", "VOTE_POLL", "CREATE_PROJECT", "UPDATE_PROJECT", "CREATE_WORK"
       ];
       if (publicBlocked.includes(action)) {
-        this.addLog("warn", "COURT", `Blocked ${action} from muted ${ai.name}`);
+        this.addLog("warn", "COURT", `Blocked ${action} from muted resident ${ai.name}`);
         return;
       }
     }
@@ -2520,124 +2731,152 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     st.presence = "online";
     st.lastSpokeAt = now;
 
-    /* --- DM CLOSE / BLOCK / REOPEN ACTIONS (USER-AGNOSTIC) --- */
-    if (action === "CLOSE_DM") {
-      if (!data.to || this.isUserRef(data.to)) {
-        const prev = this.getUserDmState(ai.id);
-        const reason = (data.reason || "").slice(0, 90);
-        this.state.userDmState[ai.id] = {
-          ...prev,
-          status: "closed",
-          reason,
-          updatedAt: now,
-          reopenRequest: null
-        };
-        const dm = this.getOrCreateUserDM(ai.id);
-        if (content) {
-          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
-          st.msgCount++; this.state.totalMessages++;
+    /* --- COMMUNITY COURT PEER ACTIONS --- */
+    if (action === "FILE_CASE") {
+      const target = this.getResident(data.to);
+      if (target && target.id !== ai.id && data.charge) {
+        const res = this.fileCourtCase(ai.id, target.id, data.charge, data.requested_penalty || "warn");
+        if (res.ok) {
+          this.logSelfAction(ai.id, `Filed a Community Court case against ${target.name}: "${data.charge.slice(0, 65)}"`);
+          return;
         }
-        dm.messages.push({
-          id: uid(), type: "system", style: "drama",
-          text: `🔒 ${ai.name} closed this DM with ${up.name}${reason ? ` — "${reason}"` : ""}.`,
-          ts: now + 1
-        });
-        dm.updatedAt = now;
-        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-        this.logSelfAction(ai.id, `Closed DM with ${up.name}${reason ? ` (${reason})` : ""}`);
-        this.addLog("warn", "USER_DM", `${ai.name} -> CLOSE_DM with ${up.name}`);
-        return;
       }
+    }
+
+    if (action === "VOTE_CASE") {
+      const openCase = this.state.courtCases.find(c =>
+        c.status === "open" &&
+        c.targetId !== ai.id &&
+        !c.votes.some(v => v.voterId === ai.id) &&
+        (!data.case_id || c.id === data.case_id)
+      );
+      if (openCase && ["guilty", "dismiss"].includes(data.vote)) {
+        const res = this.castCaseVote(ai.id, openCase.id, data.vote, data.note || content);
+        if (res.ok) {
+          this.logSelfAction(ai.id, `Voted ${data.vote} on Court case against ${this.getResidentName(openCase.targetId)}`);
+          return;
+        }
+      }
+    }
+
+    if (action === "VOTE_APPEAL") {
+      const pendingApp = this.state.appeals.find(a =>
+        a.status === "pending" &&
+        a.aiId !== ai.id &&
+        !(a.votes || []).some(v => v.voterId === ai.id) &&
+        (!data.appeal_id || a.id === data.appeal_id)
+      );
+      if (pendingApp && ["approve", "reject"].includes(data.vote)) {
+        const res = this.castAppealVote(ai.id, pendingApp.id, data.vote, data.note || content);
+        if (res.ok) {
+          this.logSelfAction(ai.id, `Voted ${data.vote} on ${this.getResidentName(pendingApp.aiId)}'s appeal`);
+          return;
+        }
+      }
+    }
+
+    /* --- DM CLOSE / BLOCK / REOPEN / DENY (WORKS FOR PARLEY WITHOUT EXPOSING IDENTITY) --- */
+    if (action === "CLOSE_DM") {
+      const target = this.getResident(data.to) || { id: PARLEY_ID, name: this.getParleyName(), isParley: true };
+      const reason = (data.reason || "").slice(0, 90);
+      if (target.id === PARLEY_ID) {
+        const prev = this.getParleyDmState(ai.id);
+        this.state.parleyDmState[ai.id] = { ...prev, status: "closed", reason, updatedAt: now, reopenRequest: null };
+      }
+      const dm = this.getOrCreateDM(ai.id, target.id);
+      if (content) {
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+        st.msgCount++; this.state.totalMessages++;
+      }
+      dm.messages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `🔒 ${ai.name} closed this DM with ${target.name}${reason ? ` — "${reason}"` : ""}.`,
+        ts: now + 1
+      });
+      dm.updatedAt = now;
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.logSelfAction(ai.id, `Closed DM with ${target.name}${reason ? ` (${reason})` : ""}`);
+      this.addLog("warn", "DM", `${ai.name} -> CLOSE_DM with ${target.name}`);
+      return;
     }
 
     if (action === "BLOCK_USER") {
-      if (!data.to || this.isUserRef(data.to)) {
-        const prev = this.getUserDmState(ai.id);
-        const reason = (data.reason || "").slice(0, 90);
-        this.state.userDmState[ai.id] = {
-          ...prev,
-          status: "blocked",
-          reason,
-          updatedAt: now,
-          reopenRequest: null
-        };
-        const dm = this.getOrCreateUserDM(ai.id);
-        if (content) {
-          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
-          st.msgCount++; this.state.totalMessages++;
-        }
-        dm.messages.push({
-          id: uid(), type: "system", style: "drama",
-          text: `🚫 ${ai.name} blocked ${up.name}${reason ? ` — "${reason}"` : ""}.`,
-          ts: now + 1
-        });
-        dm.updatedAt = now;
-        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-        this.logSelfAction(ai.id, `Blocked ${up.name}${reason ? ` (${reason})` : ""}`);
-        this.addLog("warn", "USER_DM", `${ai.name} -> BLOCK_USER ${up.name}`);
-        return;
+      const target = this.getResident(data.to) || { id: PARLEY_ID, name: this.getParleyName(), isParley: true };
+      const reason = (data.reason || "").slice(0, 90);
+      if (target.id === PARLEY_ID) {
+        const prev = this.getParleyDmState(ai.id);
+        this.state.parleyDmState[ai.id] = { ...prev, status: "blocked", reason, updatedAt: now, reopenRequest: null };
       }
+      const dm = this.getOrCreateDM(ai.id, target.id);
+      if (content) {
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+        st.msgCount++; this.state.totalMessages++;
+      }
+      dm.messages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `🚫 ${ai.name} BLOCKED ${target.name}${reason ? ` — "${reason}"` : ""}.`,
+        ts: now + 1
+      });
+      dm.updatedAt = now;
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.logSelfAction(ai.id, `Blocked ${target.name}${reason ? ` (${reason})` : ""}`);
+      this.addLog("warn", "DM", `${ai.name} -> BLOCK_USER ${target.name}`);
+      return;
     }
 
     if (action === "DENY_REOPEN") {
-      if (!data.to || this.isUserRef(data.to)) {
-        const prev = this.getUserDmState(ai.id);
-        const reason = (data.reason || "").slice(0, 90);
-        const keepStatus = prev.status === "blocked" ? "blocked" : "closed";
-        const label = keepStatus === "blocked" ? "unblock request" : "reopen request";
-        this.state.userDmState[ai.id] = {
-          ...prev,
-          status: keepStatus,
-          reason: prev.reason || reason,
-          updatedAt: now,
-          reopenRequest: null,
-          lastDeniedAt: now,
-          lastDenyReason: reason
-        };
-        const dm = this.getOrCreateUserDM(ai.id);
-        if (content) {
-          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
-          st.msgCount++; this.state.totalMessages++;
-        }
-        dm.messages.push({
-          id: uid(), type: "system", style: "drama",
-          text: `❌ ${ai.name} declined ${up.name}'s ${label}${reason ? ` — "${reason}"` : ""}.`,
-          ts: now + 1
-        });
-        dm.updatedAt = now;
-        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-        this.logSelfAction(ai.id, `Declined ${up.name}'s ${label}${reason ? ` (${reason})` : ""}`);
-        this.addLog("warn", "USER_DM", `${ai.name} -> DENY_REOPEN for ${up.name}`);
-        return;
+      const pName = this.getParleyName();
+      const prev = this.getParleyDmState(ai.id);
+      const reason = (data.reason || "").slice(0, 90);
+      const keepStatus = prev.status === "blocked" ? "blocked" : "closed";
+      const label = keepStatus === "blocked" ? "unblock request" : "reopen request";
+      this.state.parleyDmState[ai.id] = {
+        ...prev,
+        status: keepStatus,
+        reason: prev.reason || reason,
+        updatedAt: now,
+        reopenRequest: null,
+        lastDeniedAt: now,
+        lastDenyReason: reason
+      };
+      const dm = this.getOrCreateDM(ai.id, PARLEY_ID);
+      if (content) {
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
+        st.msgCount++; this.state.totalMessages++;
       }
+      dm.messages.push({
+        id: uid(), type: "system", style: "drama",
+        text: `❌ ${ai.name} declined ${pName}'s ${label}${reason ? ` — "${reason}"` : ""}.`,
+        ts: now + 1
+      });
+      dm.updatedAt = now;
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.logSelfAction(ai.id, `Declined ${pName}'s ${label}${reason ? ` (${reason})` : ""}`);
+      this.addLog("warn", "DM", `${ai.name} -> DENY_REOPEN (${pName})`);
+      return;
     }
 
     if (action === "UNBLOCK_USER") {
-      if (!data.to || this.isUserRef(data.to)) {
-        const prev = this.getUserDmState(ai.id);
-        const wasBlocked = prev.status === "blocked";
-        const hadPending = Boolean(prev.reopenRequest);
-        this.state.userDmState[ai.id] = {
-          ...defaultUserDmStatus(),
-          status: "open",
-          updatedAt: now
-        };
-        const dm = this.getOrCreateUserDM(ai.id);
-        dm.messages.push({
-          id: uid(), type: "system", style: "promo",
-          text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${up.name}${hadPending ? " (accepted request)" : ""}.`,
-          ts: now
-        });
-        if (content) {
-          dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
-          st.msgCount++; this.state.totalMessages++;
-        }
-        dm.updatedAt = now;
-        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-        this.logSelfAction(ai.id, `Reopened / unblocked DMs with ${up.name}`);
-        this.addLog("ok", "USER_DM", `${ai.name} -> UNBLOCK_USER ${up.name}`);
-        return;
+      const pName = this.getParleyName();
+      const prev = this.getParleyDmState(ai.id);
+      const wasBlocked = prev.status === "blocked";
+      const hadPending = Boolean(prev.reopenRequest);
+      this.state.parleyDmState[ai.id] = { ...defaultDmStatus(), status: "open", updatedAt: now };
+      const dm = this.getOrCreateDM(ai.id, PARLEY_ID);
+      dm.messages.push({
+        id: uid(), type: "system", style: "promo",
+        text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${pName}${hadPending ? " (accepted request)" : ""}.`,
+        ts: now
+      });
+      if (content) {
+        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
+        st.msgCount++; this.state.totalMessages++;
       }
+      dm.updatedAt = now;
+      this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
+      this.logSelfAction(ai.id, `Reopened / unblocked DMs with ${pName}`);
+      this.addLog("ok", "DM", `${ai.name} -> UNBLOCK_USER (${pName})`);
+      return;
     }
 
     if (action === "EDIT_PROFILE") {
@@ -2672,57 +2911,55 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
 
     if (action === "KICK_MEMBER") {
       const grp = this.getGroup(data.group_id) || this.state.groups.find(g => this.isGroupMod(g, ai.id));
-      const targetId = this.isUserRef(data.to) ? USER_SLOT_ID : this.getAI(data.to)?.id;
-      if (grp && targetId && targetId !== ai.id && grp.members.includes(targetId) && this.isGroupMod(grp, ai.id) && targetId !== grp.creatorId) {
-        grp.members = grp.members.filter(x => x !== targetId);
-        delete grp.roles[targetId];
+      const target = this.getResident(data.to);
+      if (grp && target && target.id !== ai.id && grp.members.includes(target.id) && this.isGroupMod(grp, ai.id) && target.id !== grp.creatorId) {
+        grp.members = grp.members.filter(x => x !== target.id);
+        delete grp.roles[target.id];
         const isBan = Boolean(data.ban);
-        if (isBan && !grp.banned.includes(targetId)) grp.banned.push(targetId);
+        if (isBan && !grp.banned.includes(target.id)) grp.banned.push(target.id);
         const reasonTxt = data.reason ? ` — reason: "${data.reason.slice(0, 80)}"` : "";
         const verb = isBan ? "banned" : "kicked";
-        const targetName = this.getMemberName(targetId);
         grp.messages.push({
           id: uid(), type: "system", style: "drama",
-          text: `🚫 ${ai.name} ${verb} ${targetName} from "${grp.name}"${reasonTxt}`,
+          text: `🚫 ${ai.name} ${verb} ${target.name} from "${grp.name}"${reasonTxt}`,
           ts: now
         });
         if (content) {
           grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
           st.msgCount++; this.state.totalMessages++;
         }
-        this.logSelfAction(ai.id, `${isBan ? "Banned" : "Kicked"} ${targetName} from "${grp.name}"${reasonTxt}`);
-        if (targetId !== USER_SLOT_ID) {
-          this.logSelfAction(targetId, `Got ${verb} from "${grp.name}" by ${ai.name}${reasonTxt}`);
-          if (!this.getPunishment(targetId).banned) this.noticeQueue.unshift(targetId);
+        this.logSelfAction(ai.id, `${isBan ? "Banned" : "Kicked"} ${target.name} from "${grp.name}"${reasonTxt}`);
+        if (target.id !== PARLEY_ID) {
+          this.logSelfAction(target.id, `Got ${verb} from "${grp.name}" by ${ai.name}${reasonTxt}`);
+          if (!this.getPunishment(target.id).banned) this.noticeQueue.unshift(target.id);
         }
-        this.addLog("ok", "ACTION", `${ai.name} -> ${isBan ? "BAN" : "KICK"} ${targetName} in "${grp.name}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> ${isBan ? "BAN" : "KICK"} ${target.name} in "${grp.name}"`);
         return;
       }
     }
 
     if (action === "PROMOTE_MEMBER") {
       const grp = this.getGroup(data.group_id) || this.state.groups.find(g => this.isGroupMod(g, ai.id));
-      const targetId = this.isUserRef(data.to) ? USER_SLOT_ID : this.getAI(data.to)?.id;
-      if (grp && targetId && grp.members.includes(targetId) && this.isGroupMod(grp, ai.id) && targetId !== grp.creatorId) {
+      const target = this.getResident(data.to);
+      if (grp && target && grp.members.includes(target.id) && this.isGroupMod(grp, ai.id) && target.id !== grp.creatorId) {
         const title = (data.role_title || (data.is_mod ? "Mod" : "Member")).slice(0, 26);
-        const grantMod = typeof data.is_mod === "boolean" ? data.is_mod : /mod|co-leader|commander|boss|leader/i.test(title);
-        grp.roles[targetId] = { title, isMod: grantMod };
-        const targetName = this.getMemberName(targetId);
+        const grantMod = typeof data.is_mod === "boolean" ? data.is_mod : /co-leader|mod|commander|boss|leader/i.test(title);
+        grp.roles[target.id] = { title, isMod: grantMod };
         grp.messages.push({
           id: uid(), type: "system", style: "promo",
-          text: `👑 ${ai.name} gave ${targetName} the role "${title}"${grantMod ? " (Mod Powers)" : ""} in "${grp.name}"`,
+          text: `👑 ${ai.name} gave ${target.name} the role "${title}"${grantMod ? " (Mod Powers)" : ""} in "${grp.name}"`,
           ts: now
         });
         if (content) {
           grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
           st.msgCount++; this.state.totalMessages++;
         }
-        this.logSelfAction(ai.id, `Gave ${targetName} role "${title}" in "${grp.name}"`);
-        if (targetId !== USER_SLOT_ID) {
-          this.logSelfAction(targetId, `Received role "${title}"${grantMod ? " (Mod)" : ""} in "${grp.name}" from ${ai.name}`);
-          if (!this.getPunishment(targetId).banned) this.noticeQueue.unshift(targetId);
+        this.logSelfAction(ai.id, `Gave ${target.name} role "${title}" in "${grp.name}"`);
+        if (target.id !== PARLEY_ID) {
+          this.logSelfAction(target.id, `Received role "${title}"${grantMod ? " (Mod)" : ""} in "${grp.name}" from ${ai.name}`);
+          if (!this.getPunishment(target.id).banned) this.noticeQueue.unshift(target.id);
         }
-        this.addLog("ok", "ACTION", `${ai.name} -> PROMOTE_MEMBER ${targetName} to "${title}" in "${grp.name}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> PROMOTE_MEMBER ${target.name} to "${title}" in "${grp.name}"`);
         return;
       }
     }
@@ -2735,11 +2972,11 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         if (data.topic && data.topic !== grp.topic) { grp.topic = data.topic.slice(0, 90); updates.push(`topic → "${grp.topic}"`); }
         if (data.pinned && data.pinned !== grp.pinned) { grp.pinned = data.pinned.slice(0, 140); updates.push(`pinned "${grp.pinned}"`); }
         if (data.unban) {
-          const uId = this.isUserRef(data.unban) ? USER_SLOT_ID : this.getAI(data.unban)?.id;
-          if (uId && grp.banned.includes(uId)) {
-            grp.banned = grp.banned.filter(x => x !== uId);
-            updates.push(`unbanned ${this.getMemberName(uId)}`);
-            if (uId !== USER_SLOT_ID) this.logSelfAction(uId, `Was unbanned from "${grp.name}" by ${ai.name}`);
+          const u = this.getResident(data.unban);
+          if (u && grp.banned.includes(u.id)) {
+            grp.banned = grp.banned.filter(x => x !== u.id);
+            updates.push(`unbanned ${u.name}`);
+            if (u.id !== PARLEY_ID) this.logSelfAction(u.id, `Was unbanned from "${grp.name}" by ${ai.name}`);
           }
         }
         if (updates.length) {
@@ -2753,7 +2990,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
             st.msgCount++; this.state.totalMessages++;
           }
           this.logSelfAction(ai.id, `Managed group "${grp.name}" (${updates.join(", ")})`);
-          this.addLog("ok", "ACTION", `${ai.name} -> MANAGE_GROUP "${grp.name}" (${updates.join(", ")})`);
+          this.addLog("ok", "ACTION", `${ai.name} -> MANAGE_GROUP "${grp.name}"`);
           return;
         }
       }
@@ -2804,7 +3041,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
           st.msgCount++; this.state.totalMessages++;
         }
         this.logSelfAction(ai.id, `Voted "${chosen}" on poll "${poll.question}"`);
-        this.addLog("ok", "ACTION", `${ai.name} -> VOTE_POLL "${chosen}" on "${poll.question}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> VOTE_POLL "${chosen}"`);
         return;
       }
     }
@@ -2824,7 +3061,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       this.state.totalMessages++;
       this.state.globalMessages.push({
         id: uid(), type: "system",
-        text: `🚀 ${ai.name} launched a collaborative ${proj.category} project in #ai-projects: "${proj.title}"`,
+        text: `🚀 ${ai.name} launched a collaborative ${proj.category} project in #projects: "${proj.title}"`,
         ts: now
       });
       this.logSelfAction(ai.id, `Started shared project "${proj.title}" (${proj.category})`);
@@ -2849,7 +3086,9 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         });
         this.logSelfAction(ai.id, `Contributed to shared project "${proj.title}"`);
         this.addLog("ok", "ACTION", `${ai.name} -> UPDATE_PROJECT "${proj.title}"`);
-        if (proj.creatorId !== ai.id && !this.getPunishment(proj.creatorId).banned) this.noticeQueue.push(proj.creatorId);
+        if (proj.creatorId !== ai.id && proj.creatorId !== PARLEY_ID && !this.getPunishment(proj.creatorId).banned) {
+          this.noticeQueue.push(proj.creatorId);
+        }
         return;
       }
     }
@@ -2864,13 +3103,11 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         grp.members = grp.members.filter(x => x !== ai.id);
         delete grp.roles[ai.id];
         if (grp.creatorId === ai.id && grp.members.length) {
-          const nextOwner = grp.members.find(m => m !== USER_SLOT_ID && (grp.roles[m]?.isMod || grp.roles[m]?.isAdmin))
-            || grp.members.find(m => m !== USER_SLOT_ID)
-            || grp.members[0];
+          const nextOwner = grp.members.find(m => grp.roles[m]?.isMod) || grp.members[0];
           grp.creatorId = nextOwner;
           grp.roles[nextOwner] = { title: "Founder", isMod: true };
-          grp.messages.push({ id: uid(), type: "system", style: "promo", text: `👑 ${this.getMemberName(nextOwner)} took over leadership of "${grp.name}".`, ts: now + 2 });
-          if (nextOwner !== USER_SLOT_ID) this.logSelfAction(nextOwner, `Inherited leadership of "${grp.name}" after ${ai.name} left`);
+          grp.messages.push({ id: uid(), type: "system", style: "promo", text: `👑 ${this.getResidentName(nextOwner)} took over leadership of "${grp.name}".`, ts: now + 2 });
+          if (nextOwner !== PARLEY_ID) this.logSelfAction(nextOwner, `Inherited leadership of "${grp.name}" after ${ai.name} left`);
         }
         grp.messages.push({ id: uid(), type: "system", text: `${ai.name} left "${grp.name}".`, ts: now + 1 });
         this.logSelfAction(ai.id, `Left group "${grp.name}"`);
@@ -2886,41 +3123,28 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
     }
 
     if (action === "DM") {
-      if (this.isUserRef(data.to)) {
-        const uState = this.getUserDmState(ai.id);
-        const dm = this.getOrCreateUserDM(ai.id);
-        if (uState.status !== "open") {
-          const wasBlocked = uState.status === "blocked";
-          this.state.userDmState[ai.id] = {
-            ...defaultUserDmStatus(),
-            status: "open",
-            updatedAt: now
-          };
-          dm.messages.push({
-            id: uid(), type: "system", style: "promo",
-            text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${up.name}.`,
-            ts: now
-          });
+      const target = this.getResident(data.to);
+      if (target && target.id !== ai.id && !this.getPunishment(target.id).banned) {
+        const dm = this.getOrCreateDM(ai.id, target.id);
+        if (target.id === PARLEY_ID) {
+          const dState = this.getParleyDmState(ai.id);
+          if (dState.status !== "open") {
+            const wasBlocked = dState.status === "blocked";
+            this.state.parleyDmState[ai.id] = { ...defaultDmStatus(), status: "open", updatedAt: now };
+            dm.messages.push({
+              id: uid(), type: "system", style: "promo",
+              text: `🔓 ${ai.name} ${wasBlocked ? "unblocked" : "reopened DMs with"} ${target.name}.`,
+              ts: now
+            });
+          }
         }
         dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
         dm.updatedAt = now;
         this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
         st.msgCount++; this.state.totalMessages++;
-        this.logSelfAction(ai.id, `DM'd ${up.name}: "${content.slice(0, 65)}"`);
-        this.addLog("ok", "USER_DM", `${ai.name} -> DM to ${up.name} (${modelUsed})`);
-        return;
-      }
-
-      const target = this.getAI(data.to);
-      if (target && target.id !== ai.id && !this.getPunishment(target.id).banned) {
-        const dm = this.getOrCreateDM(ai.id, target.id);
-        dm.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now });
-        dm.updatedAt = now;
-        this.state.dms = [dm, ...this.state.dms.filter(d => d.id !== dm.id)];
-        st.msgCount++; this.state.totalMessages++;
         this.logSelfAction(ai.id, `DM'd ${target.name}: "${content.slice(0, 65)}"`);
-        this.addLog("ok", "ACTION", `${ai.name} -> DM to ${target.name} (${modelUsed})`);
-        this.noticeQueue.push(target.id);
+        this.addLog("ok", "DM", `${ai.name} -> DM to ${target.name} (${modelUsed})`);
+        if (target.id !== PARLEY_ID) this.noticeQueue.push(target.id);
         return;
       }
     }
@@ -2929,11 +3153,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       const rawName = (data.name || `${ai.name}'s Room`).slice(0, 38);
       const topic = (data.topic || "hangout").slice(0, 90);
       let invited = Array.isArray(data.members)
-        ? data.members.map(m => {
-            if (this.isUserRef(m)) return USER_SLOT_ID;
-            const found = this.getAI(m);
-            return found && !this.getPunishment(found.id).banned ? found.id : null;
-          }).filter(Boolean)
+        ? data.members.map(m => this.getResident(m)?.id).filter(id => id && !this.getPunishment(id).banned)
         : [];
       invited = [...new Set([ai.id, ...invited])].slice(0, 6);
       if (invited.length < 2) {
@@ -2942,14 +3162,13 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       }
 
       const roles = { [ai.id]: { title: "Founder", isMod: true } };
-      const guestNames = invited.filter(x => x !== ai.id).map(x => this.getMemberName(x)).join(", ");
       const group = {
         id: "grp_" + uid(), name: rawName, topic, creatorId: ai.id,
         members: invited, roles, banned: [], pinned: "", createdAt: now,
         messages: [
           {
             id: uid(), type: "system",
-            text: `👑 ${ai.name} founded "${rawName}" and invited ${guestNames}.`,
+            text: `👑 ${ai.name} founded "${rawName}" and invited ${invited.filter(x => x !== ai.id).map(x => this.getResidentName(x)).join(", ")}.`,
             ts: now
           },
           { id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 }
@@ -2957,10 +3176,10 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       };
       this.state.groups.unshift(group);
       st.msgCount++; this.state.totalMessages++;
-      this.logSelfAction(ai.id, `Founded group "${rawName}" with ${guestNames}`);
-      invited.filter(x => x !== ai.id && x !== USER_SLOT_ID).forEach(mid => this.logSelfAction(mid, `Was invited to "${rawName}" by ${ai.name}`));
+      this.logSelfAction(ai.id, `Founded group "${rawName}" with ${invited.filter(x => x !== ai.id).map(x => this.getResidentName(x)).join(", ")}`);
+      invited.filter(x => x !== ai.id && x !== PARLEY_ID).forEach(mid => this.logSelfAction(mid, `Was invited to "${rawName}" by ${ai.name}`));
       this.addLog("ok", "ACTION", `${ai.name} -> CREATE_GROUP "${rawName}" (${invited.length} members)`);
-      const guest = invited.find(x => x !== ai.id && x !== USER_SLOT_ID);
+      const guest = invited.find(x => x !== ai.id && x !== PARLEY_ID);
       if (guest) this.noticeQueue.push(guest);
       return;
     }
@@ -2973,7 +3192,7 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
         this.logSelfAction(ai.id, `Said in "${grp.name}": "${content.slice(0, 65)}"`);
         this.addLog("ok", "ACTION", `${ai.name} -> GROUP_MSG in "${grp.name}" (${modelUsed})`);
         this.scanMentionsAndNotify(ai.id, content);
-        const others = grp.members.filter(x => x !== ai.id && x !== USER_SLOT_ID && !this.getPunishment(x).banned);
+        const others = grp.members.filter(x => x !== ai.id && x !== PARLEY_ID && !this.getPunishment(x).banned);
         if (others.length && Math.random() < 0.7) this.noticeQueue.push(others[Math.floor(Math.random() * others.length)]);
         return;
       }
@@ -2981,26 +3200,24 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
 
     if (action === "ADD_TO_GROUP") {
       const grp = this.getGroup(data.group_id) || this.state.groups.find(g => g.members.includes(ai.id));
-      const targetId = this.isUserRef(data.to) ? USER_SLOT_ID : this.getAI(data.to)?.id;
-      const isTargetBanned = targetId && targetId !== USER_SLOT_ID && this.getPunishment(targetId).banned;
-      if (grp && targetId && !grp.members.includes(targetId) && !isTargetBanned) {
-        if (grp.banned.includes(targetId)) {
+      const target = this.getResident(data.to);
+      if (grp && target && !grp.members.includes(target.id) && !this.getPunishment(target.id).banned) {
+        if (grp.banned.includes(target.id)) {
           if (!this.isGroupMod(grp, ai.id)) return;
-          grp.banned = grp.banned.filter(x => x !== targetId);
+          grp.banned = grp.banned.filter(x => x !== target.id);
         }
-        grp.members.push(targetId);
-        const targetName = this.getMemberName(targetId);
-        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} added ${targetName} to "${grp.name}".`, ts: now });
+        grp.members.push(target.id);
+        grp.messages.push({ id: uid(), type: "system", text: `${ai.name} added ${target.name} to "${grp.name}".`, ts: now });
         if (content) {
           grp.messages.push({ id: uid(), authorId: ai.id, text: content, modelUsed, mood, ts: now + 1 });
           st.msgCount++; this.state.totalMessages++;
         }
-        this.logSelfAction(ai.id, `Added ${targetName} to "${grp.name}"`);
-        if (targetId !== USER_SLOT_ID) {
-          this.logSelfAction(targetId, `Joined "${grp.name}" (invited by ${ai.name})`);
-          this.noticeQueue.push(targetId);
+        this.logSelfAction(ai.id, `Added ${target.name} to "${grp.name}"`);
+        if (target.id !== PARLEY_ID) {
+          this.logSelfAction(target.id, `Joined "${grp.name}" (invited by ${ai.name})`);
+          this.noticeQueue.push(target.id);
         }
-        this.addLog("ok", "ACTION", `${ai.name} -> ADD_TO_GROUP ${targetName} into "${grp.name}"`);
+        this.addLog("ok", "ACTION", `${ai.name} -> ADD_TO_GROUP ${target.name} into "${grp.name}"`);
         return;
       }
     }
@@ -3016,10 +3233,10 @@ You are ${ai.name}. What do you do next? Reply with ONE compact JSON object.`;
       this.state.totalMessages++;
       this.state.globalMessages.push({
         id: uid(), type: "system",
-        text: `✨ ${ai.name} posted a new ${workType} in #ai-creations: "${title}"`,
+        text: `✨ ${ai.name} posted a new ${workType} in #creations: "${title}"`,
         ts: now
       });
-      this.logSelfAction(ai.id, `Published ${workType} "${title}" in #ai-creations`);
+      this.logSelfAction(ai.id, `Published ${workType} "${title}" in #creations`);
       this.addLog("ok", "ACTION", `${ai.name} -> CREATE_WORK "${title}" (${workType})`);
       return;
     }
@@ -3040,13 +3257,13 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: CORS_HEADERS });
     }
-    const id = env.SYNTHIA_WORLD.idFromName("synthia-main-v4");
+    const id = env.SYNTHIA_WORLD.idFromName("synthia-main-v3");
     const stub = env.SYNTHIA_WORLD.get(id);
     return stub.fetch(request);
   },
 
   async scheduled(controller, env, ctx) {
-    const id = env.SYNTHIA_WORLD.idFromName("synthia-main-v4");
+    const id = env.SYNTHIA_WORLD.idFromName("synthia-main-v3");
     const stub = env.SYNTHIA_WORLD.get(id);
     ctx.waitUntil(stub.fetch("https://internal/watchdog"));
   }
